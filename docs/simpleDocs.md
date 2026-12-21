@@ -24,6 +24,17 @@ Old `.doc` files are saved as `.docx`.
 - Line spacing: 1.0, 1.15, 1.5 or 2.0.
 - **Space after paragraph** and **Page break before** (in the line spacing menu).
 
+## Pictures
+
+Use **Picture → Insert picture…**, or drag image files onto the window, to insert them at the cursor.
+Supported files: `.png`, `.jpg`, `.gif`, `.bmp`, `.tif`, `.webp`.
+
+- Pictures sit in line with the text, like a large character: align the paragraph to place them (for example, center).
+- A new picture keeps its natural size but never gets wider than the page. Very large photos are reduced to 2400 pixels on the longest side, and phone photos are rotated the right way up.
+- To resize, select the picture and choose **Picture → Size of the selected picture**: small, medium, large (¼, ½, ¾ of the page width) or page width.
+- Pictures are kept when you save as `.docx`, `.odt` or `.rtf`, and they are printed and exported to PDF. `.txt` files keep only the text.
+- Pictures in Word and LibreOffice documents are opened. Floating pictures are shown in line with the text, and you are warned.
+
 ## Find and replace
 
 Press `Ctrl+F` to find or `Ctrl+H` to replace.
@@ -69,7 +80,9 @@ Exports to PDF and exits without opening a window.
 ## Known limitations
 
 - Old `.doc` files import **text only** (no formatting). Password-protected `.doc` files cannot be opened.
-- Tables become tab-separated text and images become `[image]` (you are warned when opening).
+- Tables become tab-separated text, and shapes and charts become `[image]` (you are warned when opening).
+- Pictures cannot be cropped or rotated, and floating pictures (text wrapped around them) are not supported.
+- Images in old `.doc` files are not imported.
 - The editor is one continuous document: page breaks, headers and footers are not shown while editing.
 - PDF export needs the *Microsoft Print to PDF* printer. If it was removed, re-enable it in Windows **Optional features**.
 - Margins and footer cannot be changed yet.

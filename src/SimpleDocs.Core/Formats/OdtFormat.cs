@@ -19,6 +19,7 @@ public static class OdtFormat
     private static readonly XNamespace Svg = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
     private static readonly XNamespace Manifest = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
     private static readonly XNamespace Meta = "urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
+    private static readonly XNamespace XLink = "http://www.w3.org/1999/xlink";
     private const string MimeType = "application/vnd.oasis.opendocument.text";
 
     // ========================= Lectura =========================
@@ -41,6 +42,7 @@ public static class OdtFormat
         public XElement? DefaultTextProps;
         public XElement? DefaultParaProps;
         public TextDocument Doc = null!;
+        public ZipArchive? Zip;
     }
 
     public static TextDocument Read(Stream stream)
@@ -48,7 +50,7 @@ public static class OdtFormat
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
         var content = Load(zip, "content.xml") ?? throw new InvalidDataException(Loc.T("Docs.Err.NotOdt"));
         var styles = Load(zip, "styles.xml");
-        var ctx = new ReadContext { Doc = new TextDocument() };
+        var ctx = new ReadContext { Doc = new TextDocument(), Zip = zip };
         if (styles?.Root is { } sr)
         {
             CollectStyles(sr.Element(Office + "styles"), ctx);
@@ -161,6 +163,14 @@ public static class OdtFormat
                     ctx.Doc.Paragraphs.Add(para);
                 }
             }
+            else if (el.Name == Draw + "frame")
+            {
+                // Marco anclado a la página: pasa a ser un párrafo con la imagen.
+                var para = new Paragraph();
+                bool lastSpace = true;
+                ReadInline(new XElement("wrapper", el), para, RunFormat.Default, ctx, ref lastSpace);
+                if (para.Runs.Count > 0) ctx.Doc.Paragraphs.Add(para);
+            }
             else if (el.Name == Text + "section" || el.Name == Text + "index-body" ||
                      el.Name == Text + "table-of-content" || el.Name == Text + "alphabetical-index")
             {
@@ -262,10 +272,17 @@ public static class OdtFormat
             {
                 // Se ignoran.
             }
-            else if (name == Draw + "frame" || name == Draw + "image" || name == Draw + "custom-shape")
+            else if (name == Draw + "frame" && ReadFrame(el, ctx) is { } image)
             {
-                ctx.Doc.LostFeatures.Add(LostFeature.Images);
-                para.Runs.Add(new Run("[imagen]", format));
+                para.Runs.Add(Run.ForImage(image, format));
+                lastSpace = false;
+            }
+            else if (name == Draw + "frame" || name == Draw + "image" || name == Draw + "custom-shape" ||
+                     name == Draw + "g" || name == Draw + "rect" || name == Draw + "ellipse" || name == Draw + "line" ||
+                     name == Draw + "polygon" || name == Draw + "path" || name == Draw + "connector")
+            {
+                ctx.Doc.LostFeatures.Add(LostFeature.Drawings);
+                para.Runs.Add(new Run(Loc.T("Docs.ImagePlaceholder"), format));
                 lastSpace = false;
             }
             else
@@ -274,6 +291,42 @@ public static class OdtFormat
                 ReadInline(el, para, format, ctx, ref lastSpace);
             }
         }
+    }
+
+    /// <summary>
+    /// Imagen de un marco <c>draw:frame</c>: la primera <c>draw:image</c> que se pueda leer (enlazada dentro del
+    /// paquete o en base64). Null si el marco no contiene una imagen (cuadro de texto, objeto...).
+    /// </summary>
+    private static InlineImage? ReadFrame(XElement frame, ReadContext ctx)
+    {
+        foreach (var img in frame.Elements(Draw + "image"))
+        {
+            byte[]? data = null;
+            var href = (string?)img.Attribute(XLink + "href");
+            if (href is not null && ctx.Zip is not null && !href.Contains("://"))
+            {
+                var path = href.StartsWith("./", StringComparison.Ordinal) ? href[2..] : href.TrimStart('/');
+                if (ctx.Zip.GetEntry(path) is { } entry)
+                {
+                    using var s = entry.Open();
+                    using var ms = new MemoryStream();
+                    s.CopyTo(ms);
+                    data = ms.ToArray();
+                }
+            }
+            else if (img.Element(Office + "binary-data") is { } bin)
+            {
+                try { data = Convert.FromBase64String(bin.Value); } catch (FormatException) { }
+            }
+            if (data is null || Images.Detect(data) is null) continue;
+            var image = InlineImage.FromBytes(data,
+                Length((string?)frame.Attribute(Svg + "width")) ?? 0, Length((string?)frame.Attribute(Svg + "height")) ?? 0);
+            if (image is null) continue;
+            if ((string?)frame.Attribute(Text + "anchor-type") is { } anchor && anchor != "as-char")
+                ctx.Doc.LostFeatures.Add(LostFeature.ImageLayout);
+            return image;
+        }
+        return null;
     }
 
     private static double? Length(string? value)
@@ -356,8 +409,15 @@ public static class OdtFormat
         var fonts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase) { TextDocument.DefaultFont };
         foreach (var p in doc.Paragraphs) foreach (var r in p.Runs) if (r.Format.Font is { } f) fonts.Add(f);
 
-        WriteEntry(zip, "content.xml", Content(doc, fonts));
+        var media = new List<InlineImage>();
+        WriteEntry(zip, "content.xml", Content(doc, fonts, media));
         WriteEntry(zip, "styles.xml", Styles(fonts));
+        for (int i = 0; i < media.Count; i++)
+        {
+            var entry = zip.CreateEntry(PicturePath(media[i], i), CompressionLevel.NoCompression);
+            using var s = entry.Open();
+            s.Write(media[i].Data);
+        }
         WriteEntry(zip, "meta.xml", new XDocument(new XElement(Office + "document-meta",
             new XAttribute(XNamespace.Xmlns + "office", Office), new XAttribute(XNamespace.Xmlns + "meta", Meta),
             new XAttribute(Office + "version", "1.3"),
@@ -365,8 +425,11 @@ public static class OdtFormat
         WriteEntry(zip, "META-INF/manifest.xml", new XDocument(new XElement(Manifest + "manifest",
             new XAttribute(XNamespace.Xmlns + "manifest", Manifest), new XAttribute(Manifest + "version", "1.3"),
             FileEntry("/", MimeType), FileEntry("content.xml", "text/xml"),
-            FileEntry("styles.xml", "text/xml"), FileEntry("meta.xml", "text/xml"))));
+            FileEntry("styles.xml", "text/xml"), FileEntry("meta.xml", "text/xml"),
+            media.Select((m, i) => FileEntry(PicturePath(m, i), Images.ContentType(m.Format))))));
     }
+
+    private static string PicturePath(InlineImage image, int index) => $"Pictures/image{index + 1}.{Images.Extension(image.Format)}";
 
     private static XElement FileEntry(string path, string type) =>
         new(Manifest + "file-entry", new XAttribute(Manifest + "full-path", path), new XAttribute(Manifest + "media-type", type));
@@ -387,7 +450,7 @@ public static class OdtFormat
         new(XNamespace.Xmlns + "office", Office), new(XNamespace.Xmlns + "style", Style),
         new(XNamespace.Xmlns + "text", Text), new(XNamespace.Xmlns + "fo", Fo),
         new(XNamespace.Xmlns + "table", Table), new(XNamespace.Xmlns + "draw", Draw),
-        new(XNamespace.Xmlns + "svg", Svg), new(Office + "version", "1.3"),
+        new(XNamespace.Xmlns + "svg", Svg), new(XNamespace.Xmlns + "xlink", XLink), new(Office + "version", "1.3"),
     ];
 
     private static XElement FontDecls(IEnumerable<string> fonts) =>
@@ -415,9 +478,15 @@ public static class OdtFormat
         return tp;
     }
 
-    private static XDocument Content(TextDocument doc, IEnumerable<string> fonts)
+    private static XDocument Content(TextDocument doc, IEnumerable<string> fonts, List<InlineImage> media)
     {
         var autoStyles = new XElement(Office + "automatic-styles");
+        if (doc.Paragraphs.Any(p => p.Runs.Any(r => r.Image is not null)))
+            // Imágenes como un carácter más, apoyadas en la línea base.
+            autoStyles.Add(new XElement(Style + "style", new XAttribute(Style + "name", "fr1"), new XAttribute(Style + "family", "graphic"),
+                new XElement(Style + "graphic-properties", new XAttribute(Style + "vertical-pos", "top"),
+                    new XAttribute(Style + "vertical-rel", "baseline"), new XAttribute(Fo + "padding", "0cm"),
+                    new XAttribute(Fo + "border", "none"))));
         var paraStyleKeys = new Dictionary<string, string>();
         var textStyleKeys = new Dictionary<RunFormat, string>();
 
@@ -470,7 +539,7 @@ public static class OdtFormat
             var el = new XElement(p.HeadingLevel > 0 ? Text + "h" : Text + "p",
                 new XAttribute(Text + "style-name", ParaStyle(p)));
             if (p.HeadingLevel > 0) el.Add(new XAttribute(Text + "outline-level", p.HeadingLevel));
-            AddInline(el, p, f => f == RunFormat.Default ? null : TextStyle(f));
+            AddInline(el, p, f => f == RunFormat.Default ? null : TextStyle(f), media);
 
             if (p.List == ListKind.None)
             {
@@ -512,10 +581,22 @@ public static class OdtFormat
             FontDecls(fonts), autoStyles, new XElement(Office + "body", body)));
     }
 
-    private static void AddInline(XElement target, Paragraph p, Func<RunFormat, string?> styleFor)
+    private static void AddInline(XElement target, Paragraph p, Func<RunFormat, string?> styleFor, List<InlineImage> media)
     {
         foreach (var run in p.Runs)
         {
+            if (run.Image is { } image)
+            {
+                media.Add(image);
+                target.Add(new XElement(Draw + "frame",
+                    new XAttribute(Draw + "style-name", "fr1"), new XAttribute(Draw + "name", "Image" + media.Count),
+                    new XAttribute(Text + "anchor-type", "as-char"),
+                    new XAttribute(Svg + "width", Pt(image.WidthPt)), new XAttribute(Svg + "height", Pt(image.HeightPt)),
+                    new XAttribute(Draw + "z-index", 0),
+                    new XElement(Draw + "image", new XAttribute(XLink + "href", PicturePath(image, media.Count - 1)),
+                        new XAttribute(XLink + "type", "simple"), new XAttribute(XLink + "show", "embed"), new XAttribute(XLink + "actuate", "onLoad"))));
+                continue;
+            }
             var style = styleFor(run.Format);
             XElement container = target;
             if (style is not null)
@@ -534,6 +615,7 @@ public static class OdtFormat
                 char ch = text[i];
                 if (ch == '\t') { Flush(); container.Add(new XElement(Text + "tab")); }
                 else if (ch == '\n') { Flush(); container.Add(new XElement(Text + "line-break")); }
+                else if (ch == Run.ObjectChar) continue;
                 else if (ch == ' ' && (i == 0 || text[i - 1] == ' ' || text[i - 1] == '\n' || text[i - 1] == '\t'))
                 {
                     // Espacios iniciales o repetidos: text:s (si no, se colapsarían).

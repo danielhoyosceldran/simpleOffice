@@ -188,6 +188,23 @@
                     </MenuFlyout>
                 </AppBarButton.Flyout>
             </AppBarButton>
+            <AppBarSeparator />
+            <AppBarButton Label="{loc:Tr Key=Docs.Image}" ToolTipService.ToolTip="{loc:Tr Key=Docs.Image.Tip}">
+                <AppBarButton.Icon><FontIcon Glyph="&#xEB9F;" /></AppBarButton.Icon>
+                <AppBarButton.Flyout>
+                    <MenuFlyout Opening="ImageMenu_Opening">
+                        <MenuFlyoutItem Text="{loc:Tr Key=Docs.Image.Insert}" Click="InsertImage_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEB9F;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSubItem x:Name="ImageSizeMenu" Text="{loc:Tr Key=Docs.Image.Size}">
+                            <MenuFlyoutItem Text="{loc:Tr Key=Docs.Image.Size.Small}" Tag="0.25" Click="ImageSize_Click" />
+                            <MenuFlyoutItem Text="{loc:Tr Key=Docs.Image.Size.Medium}" Tag="0.5" Click="ImageSize_Click" />
+                            <MenuFlyoutItem Text="{loc:Tr Key=Docs.Image.Size.Large}" Tag="0.75" Click="ImageSize_Click" />
+                            <MenuFlyoutItem Text="{loc:Tr Key=Docs.Image.Size.Full}" Tag="1" Click="ImageSize_Click" />
+                        </MenuFlyoutSubItem>
+                    </MenuFlyout>
+                </AppBarButton.Flyout>
+            </AppBarButton>
         </CommandBar>
 
         <!-- Buscar y reemplazar -->

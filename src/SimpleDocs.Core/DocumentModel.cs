@@ -38,10 +38,21 @@ public sealed record RunFormat
     public static readonly RunFormat Default = new();
 }
 
-/// <summary>Fragmento de texto con un formato. '\n' = salto de línea, '\t' = tabulador.</summary>
+/// <summary>
+/// Fragmento de texto con un formato. '\n' = salto de línea, '\t' = tabulador.
+/// Una imagen es un fragmento con <see cref="Image"/> y un único carácter <see cref="ObjectChar"/>
+/// (el mismo que usa el editor para los objetos incrustados).
+/// </summary>
 public sealed record Run(string Text, RunFormat Format)
 {
+    public const char ObjectChar = '\uFFFC';
+
     public Run(string text) : this(text, RunFormat.Default) { }
+
+    public InlineImage? Image { get; init; }
+
+    public static Run ForImage(InlineImage image, RunFormat? format = null) =>
+        new(ObjectChar.ToString(), format ?? RunFormat.Default) { Image = image };
 }
 
 /// <summary>Párrafo: texto con formato y propiedades de párrafo.</summary>
@@ -80,7 +91,7 @@ public sealed class Paragraph
         for (int i = Runs.Count - 1; i >= 0; i--)
         {
             if (Runs[i].Text.Length == 0) { Runs.RemoveAt(i); continue; }
-            if (i > 0 && Runs[i - 1].Format == Runs[i].Format)
+            if (i > 0 && Runs[i - 1].Format == Runs[i].Format && Runs[i - 1].Image is null && Runs[i].Image is null)
             {
                 Runs[i - 1] = Runs[i - 1] with { Text = Runs[i - 1].Text + Runs[i].Text };
                 Runs.RemoveAt(i);
@@ -100,7 +111,11 @@ public sealed class TextDocument
     /// <summary>Elementos que no se pudieron conservar al importar: claves de <see cref="LostFeature"/> (se traducen en la interfaz).</summary>
     public HashSet<string> LostFeatures { get; } = new();
 
-    public string PlainText => string.Join("\n", Paragraphs.Select(p => p.Text));
+    /// <summary>Texto sin imágenes.</summary>
+    public string PlainText => string.Join("\n", Paragraphs.Select(p => p.Text.Replace(Run.ObjectChar.ToString(), "")));
+
+    /// <summary>Ancho útil de la página A4 con márgenes de 3 cm (pt): tope para el ancho de las imágenes.</summary>
+    public const double ContentWidthPt = 425.2;
 
     public static TextDocument FromPlainText(string text)
     {
@@ -133,5 +148,9 @@ public static class LostFeature
 {
     public const string Tables = "Docs.Lost.Tables";
     public const string Images = "Docs.Lost.Images";
+    /// <summary>Formas, gráficos y otros dibujos que no son imágenes.</summary>
+    public const string Drawings = "Docs.Lost.Drawings";
+    /// <summary>Imágenes flotantes: se muestran en línea con el texto.</summary>
+    public const string ImageLayout = "Docs.Lost.ImageLayout";
     public const string DocFormat = "Docs.Lost.DocFormat";
 }

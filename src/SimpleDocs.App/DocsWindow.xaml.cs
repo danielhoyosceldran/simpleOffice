@@ -247,7 +247,10 @@ public sealed partial class DocsWindow : Window
             if (format == DocFormat.Rtf)
                 rtf = await Task.Run(() => File.ReadAllText(path, Encoding.Latin1));
             else
+            {
                 model = await Task.Run(() => DocumentFile.Read(path, format));
+                if (!await ImageImport.PrepareAsync(model)) model.LostFeatures.Add(LostFeature.Images);
+            }
 
             if (rtf is not null) LoadRtf(rtf);
             else LoadModel(model!);
@@ -451,20 +454,32 @@ public sealed partial class DocsWindow : Window
 
     // ================= Arrastrar y soltar =================
 
-    private void Root_DragOver(object sender, DragEventArgs e)
+    // Un documento se abre; las imágenes se insertan donde está el cursor.
+    private async void Root_DragOver(object sender, DragEventArgs e)
     {
-        if (e.DataView.Contains(StandardDataFormats.StorageItems))
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var deferral = e.GetDeferral();
+        try
         {
+            var items = await e.DataView.GetStorageItemsAsync();
+            bool images = items.OfType<StorageFile>().Any(f => ImageImport.IsImageFile(f.Path));
             e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = Loc.T("Common.DragOpen", AppName);
+            e.DragUIOverride.Caption = images ? Loc.T("Docs.Image.DragInsert") : Loc.T("Common.DragOpen", AppName);
         }
+        finally { deferral.Complete(); }
     }
 
     private async void Root_Drop(object sender, DragEventArgs e)
     {
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        var items = await e.DataView.GetStorageItemsAsync();
-        var file = items.OfType<StorageFile>().FirstOrDefault(f =>
+        var items = (await e.DataView.GetStorageItemsAsync()).OfType<StorageFile>().ToList();
+        var images = items.Where(f => ImageImport.IsImageFile(f.Path)).Select(f => f.Path).ToList();
+        if (images.Count > 0)
+        {
+            await InsertImagesAsync(images);
+            return;
+        }
+        var file = items.FirstOrDefault(f =>
             DocumentFile.OpenExtensions.Contains(System.IO.Path.GetExtension(f.Path).ToLowerInvariant()));
         if (file is null) return;
         if (!await ConfirmDiscardAsync()) return;
@@ -782,6 +797,58 @@ public sealed partial class DocsWindow : Window
         foreach (var item in SpacingMenu.Items.OfType<RadioMenuFlyoutItem>())
             item.IsChecked = Math.Abs(double.Parse((string)item.Tag, CultureInfo.InvariantCulture) - ls) < 0.01;
         SpaceAfterItem.IsChecked = pf.SpaceAfter > 0;
+    }
+
+    // ================= Imágenes =================
+
+    private async void InsertImage_Click(object sender, RoutedEventArgs e)
+    {
+        var path = await FilePickers.OpenAsync(this, ImageImport.Extensions);
+        if (path is not null) await InsertImagesAsync(new[] { path });
+    }
+
+    /// <summary>Inserta las imágenes donde está el cursor (en lugar de la selección), en un solo paso de deshacer.</summary>
+    private async Task InsertImagesAsync(IReadOnlyList<string> paths)
+    {
+        if (_busy) return;
+        var images = new List<InlineImage>();
+        foreach (var path in paths)
+        {
+            try { images.Add(await ImageImport.FromFileAsync(path)); }
+            catch (Exception ex) { ShowError(Loc.T("Docs.Image.Failed"), ex); }
+        }
+        if (images.Count == 0) return;
+        Apply(() =>
+        {
+            var sel = Doc.Selection;
+            foreach (var image in images)
+            {
+                EditorBridge.PutImage(sel, image);
+                sel.Collapse(false);
+            }
+        });
+    }
+
+    private void ImageMenu_Opening(object sender, object e)
+    {
+        var sel = Doc.Selection;
+        ImageSizeMenu.IsEnabled = EditorBridge.ImagePositions(Doc, sel.StartPosition, sel.EndPosition).Count > 0;
+    }
+
+    /// <summary>Cambia el ancho de las imágenes seleccionadas a una fracción del ancho útil de la página.</summary>
+    private void ImageSize_Click(object sender, RoutedEventArgs e)
+    {
+        var fraction = double.Parse((string)((FrameworkElement)sender).Tag, CultureInfo.InvariantCulture);
+        int start = Doc.Selection.StartPosition, end = Doc.Selection.EndPosition;
+        var positions = EditorBridge.ImagePositions(Doc, start, end);
+        if (positions.Count == 0) return;
+        Apply(() =>
+        {
+            foreach (var pos in positions)
+                if (EditorBridge.ImageAt(Doc, pos) is { } image)
+                    EditorBridge.PutImage(Doc.GetRange(pos, pos + 1), image.WithWidth(Math.Round(TextDocument.ContentWidthPt * fraction, 1)));
+            Doc.Selection.SetRange(start, end);
+        });
     }
 
     // ================= Buscar y reemplazar =================

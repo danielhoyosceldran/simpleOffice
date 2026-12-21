@@ -38,6 +38,7 @@ internal static class EditorBridge
             ResetCharacter(all.CharacterFormat);
 
             int pos = 0;
+            var images = new List<(int pos, InlineImage image)>();
             foreach (var p in doc.Paragraphs)
             {
                 int length = p.Runs.Sum(r => r.Text.Length);
@@ -45,12 +46,17 @@ internal static class EditorBridge
                 int rpos = pos;
                 foreach (var run in p.Runs)
                 {
-                    if (run.Format != RunFormat.Default)
+                    if (run.Image is { } image) images.Add((rpos, image));
+                    else if (run.Format != RunFormat.Default)
                         ApplyCharacter(d.GetRange(rpos, rpos + run.Text.Length).CharacterFormat, run.Format);
                     rpos += run.Text.Length;
                 }
                 pos += length + 1;
             }
+            // Cada imagen sustituye a su carácter de objeto: las posiciones siguientes no cambian.
+            // De atrás adelante por si alguna no se puede insertar (y su carácter desaparece).
+            for (int i = images.Count - 1; i >= 0; i--)
+                PutImage(d.GetRange(images[i].pos, images[i].pos + 1), images[i].image);
             d.Selection.SetRange(0, 0);
         }
         finally
@@ -162,6 +168,47 @@ internal static class EditorBridge
         public static readonly Color Transparent = Color.FromArgb(0, 255, 255, 255);
     }
 
+    // ========================= Imágenes =========================
+
+    /// <summary>
+    /// Pone la imagen en lugar del contenido del rango, con un fragmento RTF (el editor guarda las imágenes así
+    /// y conserva los bytes originales). Devuelve false si el editor no admite su formato.
+    /// </summary>
+    public static bool PutImage(ITextRange range, InlineImage image)
+    {
+        if (RtfPictures.Build(image) is not { } rtf)
+        {
+            range.SetText(TextSetOptions.None, "");
+            return false;
+        }
+        range.SetText(TextSetOptions.FormatRtf, rtf);
+        return true;
+    }
+
+    /// <summary>Imágenes del documento en orden, leídas de su RTF (una por cada carácter de objeto).</summary>
+    private static List<InlineImage?> ReadImages(RichEditTextDocument d)
+    {
+        d.GetText(TextGetOptions.FormatRtf, out var rtf);
+        return RtfPictures.Extract(rtf);
+    }
+
+    /// <summary>Posiciones de las imágenes que hay en el rango.</summary>
+    public static List<int> ImagePositions(RichEditTextDocument d, int start, int end)
+    {
+        var positions = new List<int>();
+        if (end <= start) return positions;
+        d.GetRange(start, end).GetText(TextGetOptions.None, out var text);
+        for (int i = 0; i < text.Length; i++) if (text[i] == Run.ObjectChar) positions.Add(start + i);
+        return positions;
+    }
+
+    /// <summary>Imagen que ocupa la posición indicada (null si ahí no hay una imagen legible).</summary>
+    public static InlineImage? ImageAt(RichEditTextDocument d, int pos)
+    {
+        d.GetRange(pos, pos + 1).GetText(TextGetOptions.FormatRtf, out var rtf);
+        return RtfPictures.Extract(rtf).FirstOrDefault();
+    }
+
     // ========================= Editor → modelo =========================
 
     public static TextDocument Read(RichEditTextDocument d)
@@ -169,6 +216,10 @@ internal static class EditorBridge
         d.GetText(TextGetOptions.None, out var all);
         int len = all.Length;
         if (len > 0 && all[len - 1] == '\r') len--; // marca final de párrafo que siempre existe
+
+        // Solo se pide el RTF (con las imágenes) si hay objetos en el texto.
+        var images = all.AsSpan(0, len).Contains(Run.ObjectChar) ? ReadImages(d) : [];
+        int nextImage = 0;
 
         var doc = new TextDocument();
         int pos = 0;
@@ -185,8 +236,19 @@ internal static class EditorBridge
                 probe.Expand(TextRangeUnit.CharacterFormat);
                 int rEnd = Math.Min(probe.EndPosition, pEnd);
                 if (rEnd <= rpos) rEnd = rpos + 1;
-                var text = CleanText(all.AsSpan(rpos, rEnd - rpos));
-                if (text.Length > 0) para.Runs.Add(new Run(text, ReadCharacter(d.GetRange(rpos, rEnd).CharacterFormat)));
+                var span = all.AsSpan(rpos, rEnd - rpos);
+                var format = ReadCharacter(d.GetRange(rpos, rEnd).CharacterFormat);
+                // Cada carácter de objeto es una imagen (los objetos que no lo son se descartan).
+                int obj;
+                while ((obj = span.IndexOf(Run.ObjectChar)) >= 0)
+                {
+                    var before = CleanText(span[..obj]);
+                    if (before.Length > 0) para.Runs.Add(new Run(before, format));
+                    if (nextImage < images.Count && images[nextImage++] is { } image) para.Runs.Add(Run.ForImage(image, format));
+                    span = span[(obj + 1)..];
+                }
+                var text = CleanText(span);
+                if (text.Length > 0) para.Runs.Add(new Run(text, format));
                 rpos = rEnd;
             }
             para.Normalize();
@@ -203,7 +265,7 @@ internal static class EditorBridge
         foreach (var ch in s)
         {
             if (ch == '\v') sb.Append('\n');
-            else if (ch == '\uFFFC' || (ch < ' ' && ch != '\t')) continue; // objetos incrustados y controles
+            else if (ch == Run.ObjectChar || (ch < ' ' && ch != '\t')) continue; // objetos incrustados y controles
             else sb.Append(ch);
         }
         return sb.ToString();

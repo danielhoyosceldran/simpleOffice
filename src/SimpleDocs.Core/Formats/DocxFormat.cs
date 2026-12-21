@@ -9,8 +9,8 @@ namespace SimpleDocs.Core.Formats;
 
 /// <summary>
 /// Lectura y escritura de Word (.docx, Office Open XML) para el subconjunto que maneja simpleDocs:
-/// texto con formato, títulos, listas, alineación, sangrías, espaciado y saltos de página.
-/// Tablas e imágenes se importan de forma simplificada.
+/// texto con formato, títulos, listas, alineación, sangrías, espaciado, saltos de página e imágenes en línea.
+/// Las tablas se importan de forma simplificada y las imágenes flotantes pasan a estar en línea con el texto.
 /// </summary>
 public static class DocxFormat
 {
@@ -18,6 +18,13 @@ public static class DocxFormat
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private static readonly XNamespace Pr = "http://schemas.openxmlformats.org/package/2006/relationships";
     private static readonly XNamespace Ct = "http://schemas.openxmlformats.org/package/2006/content-types";
+    private static readonly XNamespace Wp = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+    private static readonly XNamespace A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    private static readonly XNamespace Pic = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+    private static readonly XNamespace V = "urn:schemas-microsoft-com:vml";
+    private static readonly XNamespace Mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+    private const string ImageRelType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+    private const double EmuPerPt = 12700;
     private const string MainType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
 
     // ========================= Lectura =========================
@@ -28,7 +35,11 @@ public static class DocxFormat
         var docPath = FindMainDocument(zip);
         var docXml = LoadXml(zip, docPath) ?? throw new InvalidDataException(Loc.T("Docs.Err.NoWordDoc"));
         var dir = docPath.Contains('/') ? docPath[..(docPath.LastIndexOf('/') + 1)] : "";
-        var ctx = new ReadContext(LoadXml(zip, dir + "styles.xml"), LoadXml(zip, dir + "numbering.xml"));
+        var ctx = new ReadContext(LoadXml(zip, dir + "styles.xml"), LoadXml(zip, dir + "numbering.xml"))
+        {
+            Zip = zip,
+            Rels = ReadRelationships(zip, docPath),
+        };
 
         var doc = new TextDocument();
         var body = docXml.Root?.Element(W + "body") ?? throw new InvalidDataException(Loc.T("Docs.Err.NoBody"));
@@ -45,16 +56,50 @@ public static class DocxFormat
         return target?.TrimStart('/') ?? "word/document.xml";
     }
 
+    private static ZipArchiveEntry? FindEntry(ZipArchive zip, string path) =>
+        zip.GetEntry(path) ?? zip.Entries.FirstOrDefault(e => e.FullName.Equals(path, StringComparison.OrdinalIgnoreCase));
+
     private static XDocument? LoadXml(ZipArchive zip, string path)
     {
-        var entry = zip.GetEntry(path) ?? zip.Entries.FirstOrDefault(e => e.FullName.Equals(path, StringComparison.OrdinalIgnoreCase));
+        var entry = FindEntry(zip, path);
         if (entry is null) return null;
         using var s = entry.Open();
         return XDocument.Load(s, LoadOptions.PreserveWhitespace);
     }
 
+    /// <summary>Relaciones de una parte (Id → ruta dentro del zip); las externas se omiten.</summary>
+    private static Dictionary<string, string> ReadRelationships(ZipArchive zip, string partPath)
+    {
+        int slash = partPath.LastIndexOf('/');
+        var dir = slash >= 0 ? partPath[..(slash + 1)] : "";
+        var map = new Dictionary<string, string>();
+        var rels = LoadXml(zip, dir + "_rels/" + partPath[(slash + 1)..] + ".rels");
+        foreach (var rel in rels?.Root?.Elements(Pr + "Relationship") ?? [])
+        {
+            var id = (string?)rel.Attribute("Id");
+            var target = (string?)rel.Attribute("Target");
+            if (id is null || target is null || (string?)rel.Attribute("TargetMode") == "External") continue;
+            map[id] = ResolvePath(dir, target);
+        }
+        return map;
+    }
+
+    private static string ResolvePath(string dir, string target)
+    {
+        if (target.StartsWith('/')) return target.TrimStart('/');
+        var parts = new List<string>(dir.Split('/', StringSplitOptions.RemoveEmptyEntries));
+        foreach (var part in target.Split('/'))
+        {
+            if (part == "..") { if (parts.Count > 0) parts.RemoveAt(parts.Count - 1); }
+            else if (part is not ("." or "")) parts.Add(part);
+        }
+        return string.Join('/', parts);
+    }
+
     private sealed class ReadContext
     {
+        public ZipArchive? Zip;
+        public Dictionary<string, string> Rels = new();
         public readonly Dictionary<string, int> HeadingStyles = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, XElement> ParagraphStyles = new(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, Dictionary<int, ListKind>> Numbering = new();
@@ -314,6 +359,10 @@ public static class DocxFormat
                 var f = baseFormat;
                 if (el.Element(W + "rPr") is { } rPr) f = ApplyRunProps(rPr, f);
                 var sb = new StringBuilder();
+                void Flush()
+                {
+                    if (sb.Length > 0) { para.Runs.Add(new Run(sb.ToString(), f)); sb.Clear(); }
+                }
                 foreach (var c in el.Elements())
                 {
                     if (c.Name == W + "fldChar")
@@ -341,13 +390,18 @@ public static class DocxFormat
                         var code = (string?)c.Attribute(W + "char");
                         if (code is not null && int.TryParse(code, NumberStyles.HexNumber, null, out var cp) && cp < 0xF000) sb.Append((char)cp);
                     }
-                    else if (c.Name == W + "drawing" || c.Name == W + "pict" || c.Name == W + "object")
+                    else if (c.Name == W + "drawing" || c.Name == W + "pict" || c.Name == W + "object" || c.Name == Mc + "AlternateContent")
                     {
-                        doc.LostFeatures.Add(LostFeature.Images);
-                        sb.Append("[imagen]");
+                        Flush();
+                        if (ReadGraphic(c, ctx, doc) is { } image) para.Runs.Add(Run.ForImage(image, f));
+                        else
+                        {
+                            doc.LostFeatures.Add(LostFeature.Drawings);
+                            sb.Append(Loc.T("Docs.ImagePlaceholder"));
+                        }
                     }
                 }
-                if (sb.Length > 0) para.Runs.Add(new Run(sb.ToString(), f));
+                Flush();
             }
             else if (name == W + "hyperlink" || name == W + "smartTag" || name == W + "fldSimple" ||
                      name == W + "ins" || name == W + "customXml" || name == W + "bdo" || name == W + "dir")
@@ -362,23 +416,100 @@ public static class DocxFormat
         }
     }
 
+    /// <summary>
+    /// Imagen de un dibujo: DrawingML (w:drawing), VML antiguo (w:pict, vista previa de w:object) o
+    /// mc:AlternateContent (se prueba cada alternativa). Null si no es una imagen (formas, gráficos...).
+    /// </summary>
+    private static InlineImage? ReadGraphic(XElement el, ReadContext ctx, TextDocument doc)
+    {
+        if (el.Name == Mc + "AlternateContent")
+        {
+            foreach (var alt in el.Elements())
+                foreach (var g in alt.Elements())
+                    if (ReadGraphic(g, ctx, doc) is { } img) return img;
+            return null;
+        }
+        if (el.Name == W + "drawing")
+        {
+            var frame = el.Element(Wp + "inline") ?? el.Element(Wp + "anchor");
+            var embed = (string?)frame?.Descendants(A + "blip").FirstOrDefault()?.Attribute(R + "embed");
+            if (frame is null || embed is null || LoadImage(ctx, embed) is not { } data) return null;
+            var extent = frame.Element(Wp + "extent");
+            double w = ((double?)extent?.Attribute("cx") ?? 0) / EmuPerPt, h = ((double?)extent?.Attribute("cy") ?? 0) / EmuPerPt;
+            var image = InlineImage.FromBytes(data, Math.Round(w, 2), Math.Round(h, 2));
+            if (image is not null && frame.Name == Wp + "anchor") doc.LostFeatures.Add(LostFeature.ImageLayout);
+            return image;
+        }
+        // VML: <v:shape style="width:120pt;height:80pt"><v:imagedata r:id="rId5"/></v:shape>
+        var imageData = el.Descendants(V + "imagedata").FirstOrDefault();
+        var id = (string?)imageData?.Attribute(R + "id");
+        if (id is null || LoadImage(ctx, id) is not { } bytes) return null;
+        var style = (string?)imageData!.Parent?.Attribute("style") ?? "";
+        double sw = 0, sh = 0;
+        foreach (var decl in style.Split(';'))
+        {
+            var kv = decl.Split(':', 2);
+            if (kv.Length != 2) continue;
+            var key = kv[0].Trim().ToLowerInvariant();
+            if (key == "width") sw = CssLength(kv[1]);
+            else if (key == "height") sh = CssLength(kv[1]);
+            else if (key == "position" && kv[1].Trim() == "absolute") doc.LostFeatures.Add(LostFeature.ImageLayout);
+        }
+        return InlineImage.FromBytes(bytes, sw, sh);
+    }
+
+    private static byte[]? LoadImage(ReadContext ctx, string relId)
+    {
+        if (ctx.Zip is null || !ctx.Rels.TryGetValue(relId, out var path) || FindEntry(ctx.Zip, path) is not { } entry) return null;
+        using var s = entry.Open();
+        using var ms = new MemoryStream();
+        s.CopyTo(ms);
+        var bytes = ms.ToArray();
+        return Images.Detect(bytes) is null ? null : bytes;
+    }
+
+    /// <summary>Longitud CSS de VML (pt, in, cm, mm, px) en puntos.</summary>
+    private static double CssLength(string value)
+    {
+        var v = value.Trim().ToLowerInvariant();
+        (string unit, double factor)[] units = [("pt", 1), ("in", 72), ("cm", 72 / 2.54), ("mm", 72 / 25.4), ("px", 0.75)];
+        foreach (var (unit, factor) in units)
+            if (v.EndsWith(unit, StringComparison.Ordinal) &&
+                double.TryParse(v[..^unit.Length], NumberStyles.Float, CultureInfo.InvariantCulture, out var n))
+                return Math.Round(n * factor, 2);
+        return double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var px) ? px * 0.75 : 0;
+    }
+
     // ========================= Escritura =========================
 
     public static void Write(TextDocument doc, Stream stream)
     {
         using var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
-        WriteEntry(zip, "[Content_Types].xml", ContentTypes());
+        var numbering = new List<(int numId, int abstractId)>();
+        var media = new List<InlineImage>();
+        var documentXml = DocumentXml(doc, numbering, media);
+
+        WriteEntry(zip, "[Content_Types].xml", ContentTypes(media.Select(m => m.Format).Distinct()));
         WriteEntry(zip, "_rels/.rels", new XDocument(new XElement(Pr + "Relationships",
             Rel("rId1", MainType, "word/document.xml"))));
         WriteEntry(zip, "word/_rels/document.xml.rels", new XDocument(new XElement(Pr + "Relationships",
             Rel("rId1", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles", "styles.xml"),
-            Rel("rId2", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering", "numbering.xml"))));
+            Rel("rId2", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering", "numbering.xml"),
+            media.Select((m, i) => Rel(ImageRelId(i), ImageRelType, MediaPath(m, i))))));
         WriteEntry(zip, "word/styles.xml", Styles());
-
-        var numbering = new List<(int numId, int abstractId)>();
-        WriteEntry(zip, "word/document.xml", DocumentXml(doc, numbering));
+        WriteEntry(zip, "word/document.xml", documentXml);
         WriteEntry(zip, "word/numbering.xml", NumberingXml(numbering));
+        for (int i = 0; i < media.Count; i++)
+        {
+            // Las imágenes ya están comprimidas (PNG, JPEG...): se guardan tal cual.
+            var entry = zip.CreateEntry("word/" + MediaPath(media[i], i), CompressionLevel.NoCompression);
+            using var s = entry.Open();
+            s.Write(media[i].Data);
+        }
     }
+
+    private static string ImageRelId(int index) => "rIdImg" + (index + 1);
+    private static string MediaPath(InlineImage image, int index) => $"media/image{index + 1}.{Images.Extension(image.Format)}";
 
     private static XElement Rel(string id, string type, string target) =>
         new(Pr + "Relationship", new XAttribute("Id", id), new XAttribute("Type", type), new XAttribute("Target", target));
@@ -392,9 +523,10 @@ public static class DocxFormat
         xml.Save(w);
     }
 
-    private static XDocument ContentTypes() => new(new XElement(Ct + "Types",
+    private static XDocument ContentTypes(IEnumerable<ImageFormat> imageFormats) => new(new XElement(Ct + "Types",
         new XElement(Ct + "Default", new XAttribute("Extension", "rels"), new XAttribute("ContentType", "application/vnd.openxmlformats-package.relationships+xml")),
         new XElement(Ct + "Default", new XAttribute("Extension", "xml"), new XAttribute("ContentType", "application/xml")),
+        imageFormats.Select(f => new XElement(Ct + "Default", new XAttribute("Extension", Images.Extension(f)), new XAttribute("ContentType", Images.ContentType(f)))),
         new XElement(Ct + "Override", new XAttribute("PartName", "/word/document.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml")),
         new XElement(Ct + "Override", new XAttribute("PartName", "/word/styles.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml")),
         new XElement(Ct + "Override", new XAttribute("PartName", "/word/numbering.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"))));
@@ -427,7 +559,7 @@ public static class DocxFormat
                 new XElement(W + "name", Val("List Paragraph")), new XElement(W + "basedOn", Val("Normal")))));
     }
 
-    private static XDocument DocumentXml(TextDocument doc, List<(int numId, int abstractId)> numbering)
+    private static XDocument DocumentXml(TextDocument doc, List<(int numId, int abstractId)> numbering, List<InlineImage> media)
     {
         var body = new XElement(W + "body");
         ListKind prevList = ListKind.None;
@@ -442,7 +574,7 @@ public static class DocxFormat
                 numbering.Add((currentNum, p.List == ListKind.Bullet ? 0 : 1));
                 prevList = p.List;
             }
-            body.Add(ParagraphXml(p, p.List == ListKind.None ? 0 : currentNum));
+            body.Add(ParagraphXml(p, p.List == ListKind.None ? 0 : currentNum, media));
         }
         body.Add(new XElement(W + "sectPr",
             new XElement(W + "pgSz", new XAttribute(W + "w", "11906"), new XAttribute(W + "h", "16838")),
@@ -450,10 +582,12 @@ public static class DocxFormat
                 new XAttribute(W + "bottom", "1417"), new XAttribute(W + "left", "1701"),
                 new XAttribute(W + "header", "708"), new XAttribute(W + "footer", "708"), new XAttribute(W + "gutter", "0"))));
         return new XDocument(new XElement(W + "document",
-            new XAttribute(XNamespace.Xmlns + "w", W), new XAttribute(XNamespace.Xmlns + "r", R), body));
+            new XAttribute(XNamespace.Xmlns + "w", W), new XAttribute(XNamespace.Xmlns + "r", R),
+            new XAttribute(XNamespace.Xmlns + "wp", Wp), new XAttribute(XNamespace.Xmlns + "a", A),
+            new XAttribute(XNamespace.Xmlns + "pic", Pic), body));
     }
 
-    private static XElement ParagraphXml(Paragraph p, int numId)
+    private static XElement ParagraphXml(Paragraph p, int numId, List<InlineImage> media)
     {
         var pPr = new XElement(W + "pPr");
         if (p.HeadingLevel > 0) pPr.Add(new XElement(W + "pStyle", Val($"Heading{p.HeadingLevel}")));
@@ -481,7 +615,15 @@ public static class DocxFormat
             })));
 
         var para = new XElement(W + "p", pPr);
-        foreach (var run in p.Runs) AddRunXml(para, run);
+        foreach (var run in p.Runs)
+        {
+            if (run.Image is { } image)
+            {
+                media.Add(image);
+                para.Add(new XElement(W + "r", DrawingXml(image, media.Count)));
+            }
+            else AddRunXml(para, run);
+        }
         return para;
     }
 
@@ -515,10 +657,39 @@ public static class DocxFormat
         {
             if (ch == '\t') { Flush(); r.Add(new XElement(W + "tab")); }
             else if (ch == '\n') { Flush(); r.Add(new XElement(W + "br")); }
+            else if (ch == Run.ObjectChar) continue;
             else if (XmlConvert.IsXmlChar(ch) || char.IsSurrogate(ch)) sb.Append(ch);
         }
         Flush();
         para.Add(r);
+    }
+
+    /// <summary>Imagen en línea con el texto (DrawingML, como la escribe Word).</summary>
+    private static XElement DrawingXml(InlineImage image, int number)
+    {
+        var cx = ((long)Math.Round(image.WidthPt * EmuPerPt)).ToString(CultureInfo.InvariantCulture);
+        var cy = ((long)Math.Round(image.HeightPt * EmuPerPt)).ToString(CultureInfo.InvariantCulture);
+        var name = $"image{number}.{Images.Extension(image.Format)}";
+        return new XElement(W + "drawing",
+            new XElement(Wp + "inline", new XAttribute("distT", 0), new XAttribute("distB", 0), new XAttribute("distL", 0), new XAttribute("distR", 0),
+                new XElement(Wp + "extent", new XAttribute("cx", cx), new XAttribute("cy", cy)),
+                new XElement(Wp + "effectExtent", new XAttribute("l", 0), new XAttribute("t", 0), new XAttribute("r", 0), new XAttribute("b", 0)),
+                new XElement(Wp + "docPr", new XAttribute("id", number), new XAttribute("name", name)),
+                new XElement(Wp + "cNvGraphicFramePr", new XElement(A + "graphicFrameLocks", new XAttribute("noChangeAspect", 1))),
+                new XElement(A + "graphic",
+                    new XElement(A + "graphicData", new XAttribute("uri", Pic.NamespaceName),
+                        new XElement(Pic + "pic",
+                            new XElement(Pic + "nvPicPr",
+                                new XElement(Pic + "cNvPr", new XAttribute("id", 0), new XAttribute("name", name)),
+                                new XElement(Pic + "cNvPicPr")),
+                            new XElement(Pic + "blipFill",
+                                new XElement(A + "blip", new XAttribute(R + "embed", ImageRelId(number - 1))),
+                                new XElement(A + "stretch", new XElement(A + "fillRect"))),
+                            new XElement(Pic + "spPr",
+                                new XElement(A + "xfrm",
+                                    new XElement(A + "off", new XAttribute("x", 0), new XAttribute("y", 0)),
+                                    new XElement(A + "ext", new XAttribute("cx", cx), new XAttribute("cy", cy))),
+                                new XElement(A + "prstGeom", new XAttribute("prst", "rect"), new XElement(A + "avLst"))))))));
     }
 
     private static XElement BulletFont(string font) =>
