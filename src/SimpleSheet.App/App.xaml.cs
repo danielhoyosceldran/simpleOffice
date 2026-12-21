@@ -18,7 +18,7 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        var path = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(File.Exists);
+        var path = SimpleOffice.Common.WindowSetup.FileFromCommandLine();
         _window = new MainWindow(path);
         _window.Activate();
     }

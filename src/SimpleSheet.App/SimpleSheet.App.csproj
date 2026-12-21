@@ -17,6 +17,8 @@
     <EnableMsixTooling>true</EnableMsixTooling>
     <ApplicationIcon>Assets\simpleSheet.ico</ApplicationIcon>
     <AssemblyTitle>simpleSheet</AssemblyTitle>
+    <!-- Todas las apps se instalan en la misma carpeta: cada una necesita su propio .pri -->
+    <ProjectPriFileName>simpleSheet.pri</ProjectPriFileName>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
@@ -24,6 +26,7 @@
   <ItemGroup>
     <ProjectReference Include="..\SimpleSheet.Core\SimpleSheet.Core.csproj" />
     <ProjectReference Include="..\SimpleSheet.IO\SimpleSheet.IO.csproj" />
+    <ProjectReference Include="..\SimpleOffice.Common\SimpleOffice.Common.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />

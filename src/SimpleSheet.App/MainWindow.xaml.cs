@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+using SimpleOffice.Common;
 using System.Text;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
@@ -30,11 +30,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
 
-        ExtendsContentIntoTitleBar = true;
-        SetTitleBar(AppTitleBar);
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "simpleSheet.ico"));
-        ResizeToDpi(1280, 820);
-        if (AppWindow.Presenter is OverlappedPresenter op) op.PreferredMinimumWidth = 640;
+        WindowSetup.Apply(this, AppTitleBar, "simpleSheet.ico", 1280, 820);
         AppWindow.Closing += AppWindow_Closing;
 
         SheetGrid.SelectionChanged += (_, _) => OnSelectionChanged();
@@ -135,14 +131,8 @@ public sealed partial class MainWindow : Window
     private async void Open_Click(object sender, RoutedEventArgs e)
     {
         if (!await ConfirmDiscardAsync()) return;
-        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
-        picker.FileTypeFilter.Add(".xlsx");
-        picker.FileTypeFilter.Add(".csv");
-        picker.FileTypeFilter.Add(".tsv");
-        picker.FileTypeFilter.Add(".txt");
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-        var file = await picker.PickSingleFileAsync();
-        if (file is not null) await OpenPathAsync(file.Path);
+        var path = await FilePickers.OpenAsync(this, SpreadsheetDocument.OpenExtensions);
+        if (path is not null) await OpenPathAsync(path);
     }
 
     public async Task OpenPathAsync(string path)
@@ -207,25 +197,19 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task<string?> PickSavePathAsync()
+    private Task<string?> PickSavePathAsync()
     {
-        var picker = new FileSavePicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
-        bool csvFirst = _doc.Kind == DocumentKind.Csv;
-        if (csvFirst) picker.FileTypeChoices.Add("CSV (delimitado)", [".csv"]);
-        picker.FileTypeChoices.Add("Libro de Excel", [".xlsx"]);
-        if (!csvFirst) picker.FileTypeChoices.Add("CSV (delimitado)", [".csv"]);
-        picker.SuggestedFileName = _doc.FilePath is null ? "Libro1" : Path.GetFileNameWithoutExtension(_doc.FilePath);
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-        StorageFile? file = await picker.PickSaveFileAsync();
-        return file?.Path;
+        (string, string[]) csv = ("CSV (delimitado)", [".csv"]), xlsx = ("Libro de Excel", [".xlsx"]);
+        var choices = _doc.Kind == DocumentKind.Csv ? new[] { csv, xlsx } : new[] { xlsx, csv };
+        var name = _doc.FilePath is null ? "Libro1" : Path.GetFileNameWithoutExtension(_doc.FilePath);
+        return FilePickers.SaveAsync(this, choices, name);
     }
 
     private async Task<bool> ConfirmDiscardAsync()
     {
         CommitPendingEdits();
         if (!_doc.Workbook.IsModified) return true;
-        var result = await AskAsync("simpleSheet", $"¿Quieres guardar los cambios de «{_doc.DisplayName}»?",
-            "Guardar", "No guardar", "Cancelar");
+        var result = await Dialogs.AskSaveChangesAsync(Root.XamlRoot, "simpleSheet", _doc.DisplayName);
         return result switch
         {
             ContentDialogResult.Primary => await SaveAsync(saveAs: false),
@@ -615,48 +599,10 @@ public sealed partial class MainWindow : Window
 
     // ================= Diálogos =================
 
-    private async Task<ContentDialogResult> AskAsync(string title, string message, string primary, string? secondary, string close)
-    {
-        var dialog = new ContentDialog
-        {
-            Title = title,
-            Content = message,
-            PrimaryButtonText = primary,
-            CloseButtonText = close,
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = Root.XamlRoot,
-        };
-        if (secondary is not null) dialog.SecondaryButtonText = secondary;
-        return await dialog.ShowAsync();
-    }
+    private Task<ContentDialogResult> AskAsync(string title, string message, string primary, string? secondary, string close) =>
+        Dialogs.AskAsync(Root.XamlRoot, title, message, primary, secondary, close);
 
-    private async void ShowMessage(string title, string message)
-    {
-        try
-        {
-            await new ContentDialog { Title = title, Content = message, CloseButtonText = "Aceptar", XamlRoot = Root.XamlRoot }.ShowAsync();
-        }
-        catch (Exception)
-        {
-            // Ya hay otro diálogo abierto.
-        }
-    }
+    private void ShowMessage(string title, string message) => Dialogs.ShowMessage(Root.XamlRoot, title, message);
 
     public void ShowError(string title, Exception ex) => ShowMessage(title, ex.Message);
-
-    // ================= Ventana =================
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(IntPtr hwnd);
-
-    private void ResizeToDpi(int width, int height)
-    {
-        var hwnd = WindowNative.GetWindowHandle(this);
-        double scale = GetDpiForWindow(hwnd) / 96.0;
-        if (scale <= 0) scale = 1;
-        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        int w = Math.Min((int)(width * scale), area.Width);
-        int h = Math.Min((int)(height * scale), area.Height);
-        AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
-    }
 }

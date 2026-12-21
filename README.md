@@ -6,8 +6,12 @@ las opciones que se usan a diario, bien elegidas, en aplicaciones nativas, rápi
 | Aplicación | Estado | Para qué |
 |---|---|---|
 | **simpleSheet** | 🟢 v0.1 | Hoja de cálculo: abrir, editar y guardar CSV y XLSX |
-| simpleDoc | Pendiente | Procesador de textos |
+| **simpleDocs** | 🟢 v0.1 | Procesador de textos: abrir, editar y guardar DOCX, ODT, RTF y TXT (y abrir DOC) |
 | simpleSlides | Pendiente | Presentaciones |
+
+Todas se instalan con **un único instalador** en el que se eligen las apps que se quieren.
+Comparten carpeta y runtime, así que añadir una segunda app apenas ocupa unos megas más.
+Cada app es un programa independiente, con su propio acceso en el menú Inicio y en «Abrir con».
 
 ---
 
@@ -64,22 +68,63 @@ las opciones que se usan a diario, bien elegidas, en aplicaciones nativas, rápi
 
 ---
 
+## simpleDocs
+
+![icono](src/SimpleDocs.App/Assets/DocsIcon.png)
+
+### Qué hace (v0.1)
+
+- **Abrir** `.docx`, `.odt`, `.rtf`, `.txt` y `.doc` (Word 97-2003); también arrastrando el archivo
+  a la ventana o con «Abrir con».
+- **Guardar** como `.docx`, `.odt`, `.rtf` o `.txt`. Los `.doc` antiguos se guardan como `.docx`.
+- **Texto**: fuente, tamaño, negrita, cursiva, subrayado, tachado, color y resaltado; borrar formato.
+- **Párrafos**: estilos Normal / Título 1-3, alineación (izquierda, centro, derecha, justificado),
+  viñetas y numeración con varios niveles, sangría, interlineado, espacio entre párrafos y salto de página.
+- **Buscar y reemplazar** (Ctrl+F / Ctrl+H), con «Reemplazar todo» que se deshace de una vez.
+- Deshacer/rehacer, cortar/copiar/pegar (con formato), corrector ortográfico, zoom (Ctrl+rueda)
+  y recuento de palabras y caracteres.
+- Página blanca tamaño A4 aunque Windows esté en tema oscuro.
+
+### Atajos de teclado
+
+| Atajo | Acción |
+|---|---|
+| Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Mayús+S | Nuevo / Abrir / Guardar / Guardar como |
+| Ctrl+Z / Ctrl+Y | Deshacer / Rehacer |
+| Ctrl+B / Ctrl+I / Ctrl+U | Negrita / Cursiva / Subrayado |
+| Ctrl+L / Ctrl+E / Ctrl+R / Ctrl+J | Alinear a la izquierda / Centrar / Derecha / Justificar |
+| Ctrl+F / Ctrl+H | Buscar / Reemplazar |
+| Ctrl+rueda del ratón | Zoom |
+
+### Limitaciones conocidas
+
+- De los `.doc` antiguos solo se importa el texto (sin formato). Los `.doc` protegidos con contraseña no se abren.
+- Las tablas se convierten en texto separado por tabuladores y las imágenes en «[imagen]» (se avisa al abrir).
+- Se edita como un documento continuo: no se ven los saltos de página, encabezados ni pies.
+- Todavía no hay impresión ni exportación a PDF.
+
+---
+
 ## Tecnología
 
 - **C# / .NET 10** + **WinUI 3** (Windows App SDK, autocontenido: no hace falta instalar nada más).
-- **Win2D** para dibujar la cuadrícula.
+- **Win2D** para dibujar la cuadrícula de simpleSheet; **RichEditBox** de WinUI como editor de simpleDocs.
 - **ClosedXML** para XLSX (no necesita Excel instalado).
 - Lector de CSV y motor de fórmulas propios (sin dependencias, en `SimpleSheet.Core`/`SimpleSheet.IO`).
+- Lectura y escritura de DOCX y ODT (ZIP + XML) y lectura de DOC (formato binario de Word 97) propias, sin dependencias.
 - **Inno Setup** para el instalador.
 
 ```
 simpleOffice/
 ├─ src/
+│  ├─ SimpleOffice.Common/ Código común de las apps (ventana, diálogos, selectores de archivo)
 │  ├─ SimpleSheet.Core/   Modelo de hoja, valores, formatos y motor de fórmulas
 │  ├─ SimpleSheet.IO/     Lectura/escritura de CSV y XLSX
-│  └─ SimpleSheet.App/    Aplicación WinUI 3 (ventana y cuadrícula)
-├─ tests/SimpleSheet.Tests/  Tests (xUnit)
-├─ installer/simpleSheet.iss Script de Inno Setup
+│  ├─ SimpleSheet.App/    Aplicación WinUI 3 (ventana y cuadrícula)
+│  ├─ SimpleDocs.Core/    Modelo de documento y formatos DOCX, ODT y DOC
+│  └─ SimpleDocs.App/     Aplicación WinUI 3 (editor de documentos)
+├─ tests/                   Tests (xUnit) de simpleSheet y simpleDocs
+├─ installer/simpleOffice.iss Instalador único (Inno Setup)
 ├─ tools/make-icons.ps1      Genera los iconos
 ├─ samples/                  Archivos de ejemplo
 └─ build.ps1                 Tests + publicación + instalador
@@ -93,14 +138,22 @@ Requisitos: Windows 10 (2004) o superior, **.NET SDK 10 o posterior** e **Inno S
 ```powershell
 # Ejecutar en modo depuración
 dotnet run --project src\SimpleSheet.App
+dotnet run --project src\SimpleDocs.App
 
 # Tests
 dotnet test tests\SimpleSheet.Tests
+dotnet test tests\SimpleDocs.Tests
 
 # Todo: tests, publicación (artifacts\publish) e instalador (artifacts\installer)
 .\build.ps1
 ```
 
-El instalador (`artifacts\installer\simpleSheet-<versión>-setup-x64.exe`) se instala por usuario
-sin pedir permisos de administrador (o para todos si se elige), crea el acceso en el menú Inicio
-y añade simpleSheet a «Abrir con» para `.csv` y `.xlsx`.
+El instalador (`artifacts\installer\simpleOffice-<versión>-setup-x64.exe`) deja elegir qué apps instalar
+(todas por defecto). Se instala por usuario sin pedir permisos de administrador (o para todos si se elige),
+en una sola carpeta, crea un acceso en el menú Inicio por app y las añade a «Abrir con»
+(`.csv` y `.xlsx` para simpleSheet; `.docx`, `.odt`, `.doc` y `.rtf` para simpleDocs).
+Volviendo a ejecutarlo se pueden añadir o quitar apps.
+
+`build.ps1` publica cada app por separado y reparte los archivos: los idénticos en todas las apps
+(runtime de .NET y Windows App SDK) se instalan siempre y los propios de cada app solo si se elige.
+Si un mismo archivo aparece con contenido distinto en dos apps, la compilación se detiene.

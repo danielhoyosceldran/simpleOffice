@@ -4,13 +4,21 @@
     <Platform Name="x64" />
   </Configurations>
   <Folder Name="/src/">
+    <Project Path="src/SimpleOffice.Common/SimpleOffice.Common.csproj">
+      <Platform Solution="*|Any CPU" Project="x64" />
+    </Project>
     <Project Path="src/SimpleSheet.Core/SimpleSheet.Core.csproj" />
     <Project Path="src/SimpleSheet.IO/SimpleSheet.IO.csproj" />
     <Project Path="src/SimpleSheet.App/SimpleSheet.App.csproj">
       <Platform Solution="*|Any CPU" Project="x64" />
     </Project>
+    <Project Path="src/SimpleDocs.Core/SimpleDocs.Core.csproj" />
+    <Project Path="src/SimpleDocs.App/SimpleDocs.App.csproj">
+      <Platform Solution="*|Any CPU" Project="x64" />
+    </Project>
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SimpleSheet.Tests/SimpleSheet.Tests.csproj" />
+    <Project Path="tests/SimpleDocs.Tests/SimpleDocs.Tests.csproj" />
   </Folder>
 </Solution>
