@@ -132,7 +132,7 @@ public static class XlsxFile
             foreach (var (col, width) in sheet.ColumnWidths)
                 ws.Column(col + 1).Width = PixelsToChars(width);
         }
-        if (xl.Worksheets.Count == 0) xl.AddWorksheet("Hoja1");
+        if (xl.Worksheets.Count == 0) xl.AddWorksheet(SimpleOffice.Localization.Loc.T("Sheet.NewSheetName", 1));
         return xl;
     }
 
@@ -233,7 +233,7 @@ public static class XlsxFile
     private static string SafeSheetName(string name, XLWorkbook xl)
     {
         var clean = new string(name.Where(ch => ch is not (':' or '\\' or '/' or '?' or '*' or '[' or ']')).ToArray()).Trim('\'');
-        if (clean.Length == 0) clean = "Hoja";
+        if (clean.Length == 0) clean = SimpleOffice.Localization.Loc.T("Sheet.AddSheet");
         if (clean.Length > 31) clean = clean[..31];
         var candidate = clean;
         int n = 2;

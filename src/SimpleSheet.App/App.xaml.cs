@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using SimpleOffice.Localization;
 
 namespace SimpleSheet.App;
 
@@ -8,11 +9,12 @@ public partial class App : Application
 
     public App()
     {
+        Loc.Initialize();   // antes de crear ninguna ventana
         InitializeComponent();
         UnhandledException += (_, e) =>
         {
             e.Handled = true;
-            _window?.ShowError("Se ha producido un error inesperado", e.Exception);
+            _window?.ShowError(Loc.T("Common.UnexpectedError"), e.Exception);
         };
     }
 

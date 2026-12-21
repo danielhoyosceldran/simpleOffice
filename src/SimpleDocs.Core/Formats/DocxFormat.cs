@@ -1,3 +1,4 @@
+using SimpleOffice.Localization;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
@@ -25,12 +26,12 @@ public static class DocxFormat
     {
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
         var docPath = FindMainDocument(zip);
-        var docXml = LoadXml(zip, docPath) ?? throw new InvalidDataException("El archivo no contiene un documento de Word.");
+        var docXml = LoadXml(zip, docPath) ?? throw new InvalidDataException(Loc.T("Docs.Err.NoWordDoc"));
         var dir = docPath.Contains('/') ? docPath[..(docPath.LastIndexOf('/') + 1)] : "";
         var ctx = new ReadContext(LoadXml(zip, dir + "styles.xml"), LoadXml(zip, dir + "numbering.xml"));
 
         var doc = new TextDocument();
-        var body = docXml.Root?.Element(W + "body") ?? throw new InvalidDataException("Documento sin cuerpo.");
+        var body = docXml.Root?.Element(W + "body") ?? throw new InvalidDataException(Loc.T("Docs.Err.NoBody"));
         ReadBlocks(body, doc, ctx);
         if (doc.Paragraphs.Count == 0) doc.Paragraphs.Add(new Paragraph());
         return doc;
@@ -109,7 +110,7 @@ public static class DocxFormat
         private static int HeadingLevelFromName(string name)
         {
             var n = name.Replace(" ", "").ToLowerInvariant();
-            foreach (var prefix in new[] { "heading", "título", "titulo", "berschrift", "titre" })
+            foreach (var prefix in new[] { "heading", "título", "titulo", "títol", "titol", "titolo", "berschrift", "titre" })
             {
                 int i = n.IndexOf(prefix, StringComparison.Ordinal);
                 if (i < 0) continue;
@@ -134,7 +135,7 @@ public static class DocxFormat
     /// <summary>Las tablas se aplanan: una fila = un párrafo con las celdas separadas por tabuladores.</summary>
     private static void ReadTable(XElement tbl, TextDocument doc, ReadContext ctx)
     {
-        doc.LostFeatures.Add("tablas");
+        doc.LostFeatures.Add(LostFeature.Tables);
         foreach (var tr in tbl.Elements(W + "tr"))
         {
             var row = new Paragraph();
@@ -342,7 +343,7 @@ public static class DocxFormat
                     }
                     else if (c.Name == W + "drawing" || c.Name == W + "pict" || c.Name == W + "object")
                     {
-                        doc.LostFeatures.Add("imágenes");
+                        doc.LostFeatures.Add(LostFeature.Images);
                         sb.Append("[imagen]");
                     }
                 }
@@ -416,7 +417,7 @@ public static class DocxFormat
                 new XElement(W + "rPrDefault", new XElement(W + "rPr",
                     new XElement(W + "rFonts", new XAttribute(W + "ascii", TextDocument.DefaultFont), new XAttribute(W + "hAnsi", TextDocument.DefaultFont), new XAttribute(W + "cs", TextDocument.DefaultFont)),
                     new XElement(W + "sz", Val((int)(TextDocument.DefaultSizePt * 2))),
-                    new XElement(W + "lang", Val("es-ES")))),
+                    new XElement(W + "lang", Val(Loc.DocumentLanguageTag)))),
                 new XElement(W + "pPrDefault", new XElement(W + "pPr",
                     new XElement(W + "spacing", new XAttribute(W + "after", "120"), new XAttribute(W + "line", "276"), new XAttribute(W + "lineRule", "auto"))))),
             new XElement(W + "style", new XAttribute(W + "type", "paragraph"), new XAttribute(W + "default", "1"), new XAttribute(W + "styleId", "Normal"),

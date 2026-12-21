@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Shapes;
 using SimpleDocs.Core;
 using SimpleDocs.Core.Printing;
 using SimpleOffice.Common;
+using SimpleOffice.Localization;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.System;
@@ -66,10 +67,14 @@ public sealed partial class DocsWindow : Window
         WindowSetup.Apply(this, AppTitleBar, "simpleDocs.ico", 1180, 860);
         AppWindow.Closing += AppWindow_Closing;
 
+        Editor.Language = Loc.DocumentLanguageTag;   // idioma del corrector ortográfico
+        LanguageMenu.Populate(LanguageMenuFlyout, () => Root.XamlRoot);
+        foreach (var item in SpacingMenu.Items.OfType<RadioMenuFlyoutItem>())
+            item.Text = double.Parse((string)item.Tag, CultureInfo.InvariantCulture).ToString("0.0#", CultureInfo.CurrentCulture);
         foreach (var f in Fonts) FontBox.Items.Add(f);
         foreach (var s in Sizes) SizeBox.Items.Add(FormatSize(s));
-        BuildPalette(ColorFlyout, TextColors, "Automático", c => { if (c is { } col) { _textColor = col; ColorSwatch.Fill = new SolidColorBrush(col); } ApplyTextColor(c); });
-        BuildPalette(HighlightFlyout, HighlightColors, "Sin resaltado", c => { if (c is { } col) { _highlightColor = col; HighlightSwatch.Fill = new SolidColorBrush(col); } ApplyHighlight(c); });
+        BuildPalette(ColorFlyout, TextColors, Loc.T("Docs.Color.Auto"), c => { if (c is { } col) { _textColor = col; ColorSwatch.Fill = new SolidColorBrush(col); } ApplyTextColor(c); });
+        BuildPalette(HighlightFlyout, HighlightColors, Loc.T("Docs.Highlight.None"), c => { if (c is { } col) { _highlightColor = col; HighlightSwatch.Fill = new SolidColorBrush(col); } ApplyHighlight(c); });
 
         SpacingMenu.Opening += (_, _) => SyncSpacingMenu();
 
@@ -93,7 +98,7 @@ public sealed partial class DocsWindow : Window
 
     // ================= Documento =================
 
-    private string DisplayName => _path is null ? "Documento1" : System.IO.Path.GetFileName(_path);
+    private string DisplayName => _path is null ? Loc.T("Docs.DefaultName") : System.IO.Path.GetFileName(_path);
 
     private void NewDocument()
     {
@@ -154,13 +159,13 @@ public sealed partial class DocsWindow : Window
 
     private void UpdateFileInfo()
     {
-        FileInfo.Text = _isNew ? "Documento nuevo" : _format switch
+        FileInfo.Text = _isNew ? Loc.T("Common.NewDocument") : _format switch
         {
-            DocFormat.Docx => "Documento de Word (.docx)",
-            DocFormat.Odt => "Documento OpenDocument (.odt)",
-            DocFormat.Doc => "Word 97-2003 (.doc) · solo lectura de texto",
-            DocFormat.Rtf => "Texto enriquecido (.rtf)",
-            _ => "Texto sin formato (.txt)",
+            DocFormat.Docx => Loc.T("Docs.Info.Docx"),
+            DocFormat.Odt => Loc.T("Docs.Info.Odt"),
+            DocFormat.Doc => Loc.T("Docs.Info.Doc"),
+            DocFormat.Rtf => Loc.T("Docs.Info.Rtf"),
+            _ => Loc.T("Docs.Info.Txt"),
         };
     }
 
@@ -201,7 +206,7 @@ public sealed partial class DocsWindow : Window
         if (_busy) return;
         try
         {
-            SetBusy(true, $"Abriendo {System.IO.Path.GetFileName(path)}…");
+            SetBusy(true, Loc.T("Common.Opening", System.IO.Path.GetFileName(path)));
             var format = await Task.Run(() => DocumentFile.DetectFormat(path));
             TextDocument? model = null;
             string? rtf = null;
@@ -219,18 +224,17 @@ public sealed partial class DocsWindow : Window
             UpdateFileInfo();
             Notice.IsOpen = false;
             if (format == DocFormat.Doc)
-                ShowNotice("Documento de Word 97-2003",
-                    "De los archivos .doc antiguos solo se importa el texto. Al guardar se creará una copia en formato .docx.",
+                ShowNotice(Loc.T("Docs.Notice.Doc.Title"),
+                    Loc.T("Docs.Notice.Doc.Body"),
                     InfoBarSeverity.Informational);
             else if (model is { LostFeatures.Count: > 0 })
-                ShowNotice("Contenido simplificado",
-                    $"Este documento contiene {string.Join(" e ", model.LostFeatures)}, que simpleDocs muestra de forma simplificada. " +
-                    "Si lo guardas, se guardará tal como lo ves.");
+                ShowNotice(Loc.T("Docs.Notice.Simplified.Title"),
+                    Loc.T("Docs.Notice.Simplified.Body", string.Join(Loc.T("Docs.Join"), model.LostFeatures.Select(f => Loc.T(f)))));
             Editor.Focus(FocusState.Programmatic);
         }
         catch (Exception ex)
         {
-            ShowError($"No se ha podido abrir «{System.IO.Path.GetFileName(path)}»", ex);
+            ShowError(Loc.T("Common.OpenFailed", System.IO.Path.GetFileName(path)), ex);
         }
         finally
         {
@@ -256,16 +260,16 @@ public sealed partial class DocsWindow : Window
             if (format == DocFormat.Doc) { path = System.IO.Path.ChangeExtension(path, ".docx"); format = DocFormat.Docx; }
             if (format == DocFormat.Txt && _format != DocFormat.Txt)
             {
-                var ok = await Dialogs.AskAsync(Root.XamlRoot, "Guardar como texto",
-                    "Un archivo .txt no guarda el formato (negritas, títulos, listas…). ¿Quieres continuar?",
-                    "Guardar", null, "Cancelar");
+                var ok = await Dialogs.AskAsync(Root.XamlRoot, Loc.T("Docs.SaveTxt.Title"),
+                    Loc.T("Docs.SaveTxt.Body"),
+                    Loc.T("Common.Save"), null, Loc.T("Common.Cancel"));
                 if (ok != ContentDialogResult.Primary) return false;
             }
         }
 
         try
         {
-            SetBusy(true, "Guardando…");
+            SetBusy(true, Loc.T("Common.Saving"));
             if (format == DocFormat.Rtf)
             {
                 Doc.GetText(TextGetOptions.FormatRtf, out var rtf);
@@ -286,7 +290,7 @@ public sealed partial class DocsWindow : Window
         }
         catch (Exception ex)
         {
-            ShowError("No se ha podido guardar el documento", ex);
+            ShowError(Loc.T("Docs.SaveFailed"), ex);
             return false;
         }
         finally
@@ -297,8 +301,8 @@ public sealed partial class DocsWindow : Window
 
     private Task<string?> PickSavePathAsync()
     {
-        (string, string[]) docx = ("Documento de Word", [".docx"]), odt = ("Documento OpenDocument", [".odt"]),
-            rtf = ("Texto enriquecido", [".rtf"]), txt = ("Texto sin formato", [".txt"]);
+        (string, string[]) docx = (Loc.T("Docs.Filter.Docx"), [".docx"]), odt = (Loc.T("Docs.Filter.Odt"), [".odt"]),
+            rtf = (Loc.T("Docs.Filter.Rtf"), [".rtf"]), txt = (Loc.T("Docs.Filter.Txt"), [".txt"]);
         var choices = _format switch
         {
             DocFormat.Odt => new[] { odt, docx, rtf, txt },
@@ -306,7 +310,7 @@ public sealed partial class DocsWindow : Window
             DocFormat.Txt when !_isNew => new[] { txt, docx, odt, rtf },
             _ => new[] { docx, odt, rtf, txt },
         };
-        var name = _path is null ? "Documento1" : System.IO.Path.GetFileNameWithoutExtension(_path);
+        var name = _path is null ? Loc.T("Docs.DefaultName") : System.IO.Path.GetFileNameWithoutExtension(_path);
         return FilePickers.SaveAsync(this, choices, name);
     }
 
@@ -358,34 +362,34 @@ public sealed partial class DocsWindow : Window
         if (_busy) return;
         IntPtr? hdc;
         try { hdc = RtfPrinter.ShowPrintDialog(WindowNative.GetWindowHandle(this)); }
-        catch (Exception ex) { ShowError("No se puede imprimir", ex); return; }
+        catch (Exception ex) { ShowError(Loc.T("Docs.Print.Cant"), ex); return; }
         if (hdc is null) return;
 
         try
         {
-            SetBusy(true, "Imprimiendo…");
+            SetBusy(true, Loc.T("Docs.Print.Busy"));
             int pages = await RtfPrinter.PrintAsync(hdc.Value, GetRtf(), DocumentTitle);
-            ShowNotice("Enviado a la impresora", $"{pages} {(pages == 1 ? "página" : "páginas")}.", InfoBarSeverity.Success);
+            ShowNotice(Loc.T("Docs.Print.Sent"), Loc.Plural("Docs.Pages", pages), InfoBarSeverity.Success);
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { ShowError("No se ha podido imprimir", ex); }
+        catch (Exception ex) { ShowError(Loc.T("Docs.Print.Failed"), ex); }
         finally { SetBusy(false); }
     }
 
     private async void ExportPdf_Click(object sender, RoutedEventArgs e)
     {
         if (_busy) return;
-        var path = await FilePickers.SaveAsync(this, [("Documento PDF", [".pdf"])], DocumentTitle);
+        var path = await FilePickers.SaveAsync(this, [(Loc.T("Docs.Filter.Pdf"), [".pdf"])], DocumentTitle);
         if (path is null) return;
         try
         {
-            SetBusy(true, "Exportando a PDF…");
+            SetBusy(true, Loc.T("Docs.Pdf.Busy"));
             int pages = await RtfPrinter.ExportPdfAsync(GetRtf(), path, DocumentTitle);
-            ShowNotice("PDF creado", $"«{System.IO.Path.GetFileName(path)}» · {pages} {(pages == 1 ? "página" : "páginas")}.",
-                InfoBarSeverity.Success, ("Abrir", () => OpenWithShell(path)));
+            ShowNotice(Loc.T("Docs.Pdf.Created"), Loc.T("Docs.Pdf.CreatedBody", System.IO.Path.GetFileName(path), Loc.Plural("Docs.Pages", pages)),
+                InfoBarSeverity.Success, (Loc.T("Common.Open"), () => OpenWithShell(path)));
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { ShowError("No se ha podido exportar a PDF", ex); }
+        catch (Exception ex) { ShowError(Loc.T("Docs.Pdf.Failed"), ex); }
         finally { SetBusy(false); }
     }
 
@@ -408,7 +412,7 @@ public sealed partial class DocsWindow : Window
     private void OpenWithShell(string path)
     {
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
-        catch (Exception ex) { ShowError("No se ha podido abrir el archivo", ex); }
+        catch (Exception ex) { ShowError(Loc.T("Docs.OpenFileFailed"), ex); }
     }
 
     // ================= Arrastrar y soltar =================
@@ -418,7 +422,7 @@ public sealed partial class DocsWindow : Window
         if (e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = "Abrir en simpleDocs";
+            e.DragUIOverride.Caption = Loc.T("Common.DragOpen", AppName);
         }
     }
 
@@ -485,7 +489,7 @@ public sealed partial class DocsWindow : Window
         int chars = 0;
         foreach (var ch in text) if (ch is not ('\r' or '\n' or '\v' or '\uFFFC')) chars++;
         int words = TextDocument.CountWords(text);
-        CountText.Text = $"{words:N0} {(words == 1 ? "palabra" : "palabras")} · {chars:N0} caracteres";
+        CountText.Text = Loc.T("Docs.Status.Counts", Loc.Plural("Docs.Words", words), chars);
     }
 
     private void Undo_Click(object sender, RoutedEventArgs e) { Doc.Undo(); UpdateUndoButtons(); Editor.Focus(FocusState.Programmatic); }
@@ -804,10 +808,10 @@ public sealed partial class DocsWindow : Window
         if (EditorBridge.FindForward(Doc, from, query, matchCase, out var r) == 0 &&
             EditorBridge.FindForward(Doc, 0, query, matchCase, out r) == 0)
         {
-            FindStatus.Text = "No se ha encontrado";
+            FindStatus.Text = Loc.T("Docs.Find.NotFound");
             return false;
         }
-        FindStatus.Text = r.StartPosition < from ? "Desde el principio" : "";
+        FindStatus.Text = r.StartPosition < from ? Loc.T("Docs.Find.Wrapped") : "";
         Doc.Selection.SetRange(r.StartPosition, r.EndPosition);
         Doc.Selection.ScrollIntoView(PointOptions.None);
         return true;
@@ -851,7 +855,7 @@ public sealed partial class DocsWindow : Window
         {
             Doc.EndUndoGroup();
         }
-        FindStatus.Text = count == 0 ? "No se ha encontrado" : $"{count} {(count == 1 ? "reemplazo" : "reemplazos")}";
+        FindStatus.Text = count == 0 ? Loc.T("Docs.Find.NotFound") : Loc.Plural("Docs.Replaced", count);
         if (count > 0) SetModified(true);
         UpdateUndoButtons();
     }

@@ -1,3 +1,4 @@
+using SimpleOffice.Localization;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
@@ -45,7 +46,7 @@ public static class OdtFormat
     public static TextDocument Read(Stream stream)
     {
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
-        var content = Load(zip, "content.xml") ?? throw new InvalidDataException("El archivo no es un documento OpenDocument válido.");
+        var content = Load(zip, "content.xml") ?? throw new InvalidDataException(Loc.T("Docs.Err.NotOdt"));
         var styles = Load(zip, "styles.xml");
         var ctx = new ReadContext { Doc = new TextDocument() };
         if (styles?.Root is { } sr)
@@ -56,7 +57,7 @@ public static class OdtFormat
         CollectStyles(content.Root?.Element(Office + "automatic-styles"), ctx);
 
         var body = content.Root?.Element(Office + "body")?.Element(Office + "text")
-                   ?? throw new InvalidDataException("Documento OpenDocument sin texto.");
+                   ?? throw new InvalidDataException(Loc.T("Docs.Err.OdtNoText"));
         ReadBlocks(body, ctx, null, -1);
         if (ctx.Doc.Paragraphs.Count == 0) ctx.Doc.Paragraphs.Add(new Paragraph());
         return ctx.Doc;
@@ -139,7 +140,7 @@ public static class OdtFormat
             }
             else if (el.Name == Table + "table")
             {
-                ctx.Doc.LostFeatures.Add("tablas");
+                ctx.Doc.LostFeatures.Add(LostFeature.Tables);
                 foreach (var row in el.Descendants(Table + "table-row"))
                 {
                     var para = new Paragraph();
@@ -263,7 +264,7 @@ public static class OdtFormat
             }
             else if (name == Draw + "frame" || name == Draw + "image" || name == Draw + "custom-shape")
             {
-                ctx.Doc.LostFeatures.Add("imágenes");
+                ctx.Doc.LostFeatures.Add(LostFeature.Images);
                 para.Runs.Add(new Run("[imagen]", format));
                 lastSpace = false;
             }
@@ -590,7 +591,7 @@ public static class OdtFormat
                     new XElement(Style + "paragraph-properties", new XAttribute(Fo + "margin-bottom", Pt(6))),
                     new XElement(Style + "text-properties", new XAttribute(Style + "font-name", TextDocument.DefaultFont),
                         new XAttribute(Fo + "font-size", Pt(TextDocument.DefaultSizePt)),
-                        new XAttribute(Fo + "language", "es"), new XAttribute(Fo + "country", "ES"))),
+                        new XAttribute(Fo + "language", Loc.DocumentLanguageTag[..2]), new XAttribute(Fo + "country", Loc.DocumentLanguageTag[3..]))),
                 new XElement(Style + "style", new XAttribute(Style + "name", "Standard"), new XAttribute(Style + "family", "paragraph")),
                 Heading(1), Heading(2), Heading(3),
                 ListStyle("L_Bullet", true), ListStyle("L_Number", false)),

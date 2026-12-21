@@ -7,6 +7,7 @@
     <Project Path="src/SimpleOffice.Common/SimpleOffice.Common.csproj">
       <Platform Solution="*|Any CPU" Project="x64" />
     </Project>
+    <Project Path="src/SimpleOffice.Localization/SimpleOffice.Localization.csproj" />
     <Project Path="src/SimpleSheet.Core/SimpleSheet.Core.csproj" />
     <Project Path="src/SimpleSheet.IO/SimpleSheet.IO.csproj" />
     <Project Path="src/SimpleSheet.App/SimpleSheet.App.csproj">
@@ -18,6 +19,7 @@
     </Project>
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/SimpleOffice.Localization.Tests/SimpleOffice.Localization.Tests.csproj" />
     <Project Path="tests/SimpleSheet.Tests/SimpleSheet.Tests.csproj" />
     <Project Path="tests/SimpleDocs.Tests/SimpleDocs.Tests.csproj" />
   </Folder>

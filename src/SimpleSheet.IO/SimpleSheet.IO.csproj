@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\SimpleSheet.Core\SimpleSheet.Core.csproj" />
+    <ProjectReference Include="..\SimpleOffice.Localization\SimpleOffice.Localization.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="SimpleSheet.Tests" />

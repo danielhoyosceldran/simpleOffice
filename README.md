@@ -13,6 +13,11 @@ Todas se instalan con **un único instalador** en el que se eligen las apps que 
 Comparten carpeta y runtime, así que añadir una segunda app apenas ocupa unos megas más.
 Cada app es un programa independiente, con su propio acceso en el menú Inicio y en «Abrir con».
 
+**Idiomas:** inglés, español, català, italiano y français, tanto en las apps como en el instalador.
+Se usa el idioma de Windows (o inglés si es otro) y se puede cambiar con el botón del globo
+de la barra de herramientas; la elección vale para toda la suite y se aplica al reabrir la app.
+Los números y fechas siguen la configuración regional de Windows, no el idioma elegido.
+
 ---
 
 ## simpleSheet

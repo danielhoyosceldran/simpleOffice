@@ -1,3 +1,4 @@
+using SimpleOffice.Localization;
 using System.Text;
 using System.Text.Unicode;
 using SimpleDocs.Core.Formats;
@@ -20,7 +21,7 @@ public static class DocumentFile
         ".doc" => DocFormat.Doc,
         ".rtf" => DocFormat.Rtf,
         ".txt" or ".text" or ".md" or ".log" => DocFormat.Txt,
-        var ext => throw new NotSupportedException($"Formato no soportado: {ext}"),
+        var ext => throw new NotSupportedException(Loc.T("Common.UnsupportedFormat", ext)),
     };
 
     /// <summary>Formato real según el contenido (un .doc puede ser RTF, un .docx puede ser .doc...).</summary>

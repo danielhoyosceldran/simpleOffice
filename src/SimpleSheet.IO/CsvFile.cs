@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Unicode;
+using SimpleOffice.Localization;
 using SimpleSheet.Core;
 
 namespace SimpleSheet.IO;
@@ -13,10 +14,10 @@ public sealed record CsvFormat(char Delimiter, Encoding Encoding)
 
     public string DelimiterName => Delimiter switch
     {
-        ',' => "coma",
-        ';' => "punto y coma",
-        '\t' => "tabulador",
-        '|' => "barra vertical",
+        ',' => Loc.T("Sheet.Delim.Comma"),
+        ';' => Loc.T("Sheet.Delim.Semicolon"),
+        '\t' => Loc.T("Sheet.Delim.Tab"),
+        '|' => Loc.T("Sheet.Delim.Pipe"),
         _ => Delimiter.ToString(),
     };
 }

@@ -1,4 +1,5 @@
 using SimpleOffice.Common;
+using SimpleOffice.Localization;
 using System.Text;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
@@ -43,6 +44,7 @@ public sealed partial class MainWindow : Window
             RedoButton.IsEnabled = _undo.CanRedo;
         };
 
+        LanguageMenu.Populate(LanguageMenuFlyout, () => Root.XamlRoot);
         SetDocument(_doc);
         if (initialPath is not null)
             Root.Loaded += async (_, _) => await OpenPathAsync(initialPath);
@@ -105,15 +107,15 @@ public sealed partial class MainWindow : Window
     {
         FileInfo.Text = _doc.Kind switch
         {
-            DocumentKind.Csv when _doc.CsvFormat is { } f => $"CSV · {f.DelimiterName} · {EncodingName(f.Encoding)}",
-            DocumentKind.Xlsx => "Libro de Excel (.xlsx)",
-            _ => "Documento nuevo",
+            DocumentKind.Csv when _doc.CsvFormat is { } f => Loc.T("Sheet.Info.Csv", f.DelimiterName, EncodingName(f.Encoding)),
+            DocumentKind.Xlsx => Loc.T("Sheet.Info.Xlsx"),
+            _ => Loc.T("Common.NewDocument"),
         };
     }
 
     private static string EncodingName(Encoding e) => e.CodePage switch
     {
-        65001 => e.GetPreamble().Length > 0 ? "UTF-8 con BOM" : "UTF-8",
+        65001 => e.GetPreamble().Length > 0 ? Loc.T("Sheet.Enc.Utf8Bom") : "UTF-8",
         1200 => "UTF-16 LE",
         1201 => "UTF-16 BE",
         1252 => "Windows-1252",
@@ -140,13 +142,13 @@ public sealed partial class MainWindow : Window
         if (_busy) return;
         try
         {
-            SetBusy(true, $"Abriendo {Path.GetFileName(path)}…");
+            SetBusy(true, Loc.T("Common.Opening", Path.GetFileName(path)));
             var doc = await Task.Run(() => SpreadsheetDocument.Open(path));
             SetDocument(doc);
         }
         catch (Exception ex)
         {
-            ShowError($"No se ha podido abrir «{Path.GetFileName(path)}»", ex);
+            ShowError(Loc.T("Common.OpenFailed", Path.GetFileName(path)), ex);
         }
         finally
         {
@@ -171,16 +173,16 @@ public sealed partial class MainWindow : Window
 
         if (SpreadsheetDocument.KindFromPath(path) == DocumentKind.Csv && _doc.Workbook.Sheets.Count > 1)
         {
-            var ok = await AskAsync("Guardar como CSV",
-                $"Un CSV solo puede contener una hoja. Se guardará únicamente «{CurrentSheet.Name}».",
-                "Guardar", null, "Cancelar");
+            var ok = await AskAsync(Loc.T("Sheet.SaveCsv.Title"),
+                Loc.T("Sheet.SaveCsv.Body", CurrentSheet.Name),
+                Loc.T("Common.Save"), null, Loc.T("Common.Cancel"));
             if (ok != ContentDialogResult.Primary) return false;
         }
 
         int sheetIndex = CurrentSheetIndex;
         try
         {
-            SetBusy(true, "Guardando…");
+            SetBusy(true, Loc.T("Common.Saving"));
             await Task.Run(() => _doc.SaveAs(path, sheetIndex));
             UpdateTitle();
             UpdateFileInfo();
@@ -188,7 +190,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            ShowError("No se ha podido guardar el archivo", ex);
+            ShowError(Loc.T("Sheet.SaveFailed"), ex);
             return false;
         }
         finally
@@ -199,9 +201,9 @@ public sealed partial class MainWindow : Window
 
     private Task<string?> PickSavePathAsync()
     {
-        (string, string[]) csv = ("CSV (delimitado)", [".csv"]), xlsx = ("Libro de Excel", [".xlsx"]);
+        (string, string[]) csv = (Loc.T("Sheet.Filter.Csv"), [".csv"]), xlsx = (Loc.T("Sheet.Filter.Xlsx"), [".xlsx"]);
         var choices = _doc.Kind == DocumentKind.Csv ? new[] { csv, xlsx } : new[] { xlsx, csv };
-        var name = _doc.FilePath is null ? "Libro1" : Path.GetFileNameWithoutExtension(_doc.FilePath);
+        var name = _doc.FilePath is null ? Loc.T("Sheet.DefaultName") : Path.GetFileNameWithoutExtension(_doc.FilePath);
         return FilePickers.SaveAsync(this, choices, name);
     }
 
@@ -249,7 +251,7 @@ public sealed partial class MainWindow : Window
         if (e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = "Abrir en simpleSheet";
+            e.DragUIOverride.Caption = Loc.T("Common.DragOpen", "simpleSheet");
         }
     }
 
@@ -357,7 +359,7 @@ public sealed partial class MainWindow : Window
         long cells = (long)(r2 - r1 + 1) * (c2 - c1 + 1);
         if (cells > 5_000_000)
         {
-            ShowMessage("Selección demasiado grande", "Selecciona menos de 5 millones de celdas para copiar.");
+            ShowMessage(Loc.T("Sheet.SelTooBig.Title"), Loc.T("Sheet.SelTooBig.Body"));
             return;
         }
         var sb = new StringBuilder();
@@ -459,8 +461,8 @@ public sealed partial class MainWindow : Window
     {
         var wb = _doc.Workbook;
         int n = wb.Sheets.Count + 1;
-        while (wb.FindSheet($"Hoja{n}") is not null) n++;
-        wb.AddSheet($"Hoja{n}");
+        while (wb.FindSheet(Loc.T("Sheet.NewSheetName", n)) is not null) n++;
+        wb.AddSheet(Loc.T("Sheet.NewSheetName", n));
         wb.IsModified = true;
         RebuildSheetTabs(wb.Sheets.Count - 1);
         UpdateTitle();
@@ -559,8 +561,8 @@ public sealed partial class MainWindow : Window
             }
         var ci = _doc.Workbook.Culture;
         SelectionStats.Text = numbers > 0
-            ? $"Promedio: {NumberFormatter.General(sum / numbers, ci)}    Recuento: {count}    Suma: {NumberFormatter.General(sum, ci)}"
-            : count > 0 ? $"Recuento: {count}" : "";
+            ? Loc.T("Sheet.Stats.Full", NumberFormatter.General(sum / numbers, ci), count, NumberFormatter.General(sum, ci))
+            : count > 0 ? Loc.T("Sheet.Stats.Count", count) : "";
     }
 
     // ================= Buscar =================
@@ -594,7 +596,7 @@ public sealed partial class MainWindow : Window
                 return;
             }
         }
-        ShowMessage("Buscar", $"No se ha encontrado «{query}».");
+        ShowMessage(Loc.T("Common.Find"), Loc.T("Sheet.Find.NotFound", query));
     }
 
     // ================= Diálogos =================

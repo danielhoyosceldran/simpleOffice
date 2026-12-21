@@ -8,7 +8,7 @@ public class FormulaTests
     private static (Workbook wb, Sheet s) NewBook()
     {
         var wb = new Workbook(CultureInfo.GetCultureInfo("en-GB"));
-        var s = wb.AddSheet("Hoja1");
+        var s = wb.AddSheet("Sheet1");
         return (wb, s);
     }
 

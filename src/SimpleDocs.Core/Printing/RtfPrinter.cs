@@ -1,3 +1,4 @@
+using SimpleOffice.Localization;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -39,7 +40,7 @@ public static class RtfPrinter
             {
                 uint err = CommDlgExtendedError();
                 if (err == 0) return null; // cancelado
-                throw new InvalidOperationException($"No se ha podido abrir el diálogo de impresión (código {err:X}).");
+                throw new InvalidOperationException(Loc.T("Docs.Print.DialogFailed", err.ToString("X")));
             }
             return pd.hDC;
         }
@@ -111,7 +112,7 @@ public static class RtfPrinter
             int dpiX = GetDeviceCaps(hdc, LOGPIXELSX), dpiY = GetDeviceCaps(hdc, LOGPIXELSY);
             int physW = GetDeviceCaps(hdc, PHYSICALWIDTH), physH = GetDeviceCaps(hdc, PHYSICALHEIGHT);
             int offX = GetDeviceCaps(hdc, PHYSICALOFFSETX), offY = GetDeviceCaps(hdc, PHYSICALOFFSETY);
-            if (dpiX <= 0 || dpiY <= 0 || physW <= 0 || physH <= 0) throw new InvalidOperationException("La impresora no ha devuelto el tamaño de página.");
+            if (dpiX <= 0 || dpiY <= 0 || physW <= 0 || physH <= 0) throw new InvalidOperationException(Loc.T("Docs.Print.NoPageSize"));
             int Tw(int px, int dpi) => (int)((long)px * 1440 / dpi);
             static int CmTw(double cm) => (int)Math.Round(cm / 2.54 * 1440);
             int pageW = Tw(physW, dpiX), pageH = Tw(physH, dpiY), ox = Tw(offX, dpiX), oy = Tw(offY, dpiY);
@@ -137,7 +138,7 @@ public static class RtfPrinter
             {
                 int err = Marshal.GetLastWin32Error();
                 if (err == ERROR_CANCELLED) throw new OperationCanceledException();
-                throw new Win32Exception(err, "No se ha podido iniciar la impresión.");
+                throw new Win32Exception(err, Loc.T("Docs.Print.StartFailed"));
             }
             try
             {
@@ -157,7 +158,7 @@ public static class RtfPrinter
                     page++;
                     total = Math.Max(total, page);
                     if (setup.PageNumbers)
-                        DrawFooter(hdc, $"Página {page} de {total}",
+                        DrawFooter(hdc, Loc.T("Docs.Print.PageOf", page, total),
                             physW / 2 - offX, physH - offY - (int)(setup.MarginBottomCm / 2.54 * dpiY / 2), dpiY);
                     if (EndPage(hdc) <= 0) throw new Win32Exception(Marshal.GetLastWin32Error());
                     if (next <= pos) break; // no cabe nada más (no debería pasar)
@@ -165,7 +166,7 @@ public static class RtfPrinter
                 } while (pos < length && page < 100_000);
                 LastPaginatedPages = starts.Count;
                 LastRenderedPages = page;
-                if (EndDoc(hdc) <= 0) throw new Win32Exception(Marshal.GetLastWin32Error(), "No se ha podido terminar la impresión.");
+                if (EndDoc(hdc) <= 0) throw new Win32Exception(Marshal.GetLastWin32Error(), Loc.T("Docs.Print.EndFailed"));
             }
             catch
             {
@@ -276,8 +277,7 @@ public static class RtfPrinter
     {
         if (!OpenPrinterW(PdfPrinterName, out var printer, IntPtr.Zero))
             throw new InvalidOperationException(
-                "No se encuentra la impresora «Microsoft Print to PDF». Puedes activarla en " +
-                "«Activar o desactivar las características de Windows».");
+                Loc.T("Docs.Pdf.NoPrinter"));
         IntPtr devMode = IntPtr.Zero;
         try
         {
@@ -300,7 +300,7 @@ public static class RtfPrinter
                 }
             }
             var hdc = CreateDCW("WINSPOOL", PdfPrinterName, null, devMode);
-            if (hdc == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "No se ha podido preparar la impresora PDF.");
+            if (hdc == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), Loc.T("Docs.Pdf.PrepFailed"));
             return hdc;
         }
         finally

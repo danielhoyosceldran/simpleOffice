@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using SimpleOffice.Localization;
 
 namespace SimpleOffice.Common;
 
@@ -27,13 +28,13 @@ public static class Dialogs
     }
 
     /// <summary>Mensaje informativo. Si ya hay un diálogo abierto, se ignora.</summary>
-    public static async void ShowMessage(XamlRoot? root, string title, string message)
+    public static async void ShowMessage(XamlRoot? root, string title, string message, string? okText = null)
     {
         if (root is null || _open) return;
         try
         {
             _open = true;
-            await new ContentDialog { Title = title, Content = message, CloseButtonText = "Aceptar", XamlRoot = root }.ShowAsync();
+            await new ContentDialog { Title = title, Content = message, CloseButtonText = okText ?? Loc.T("Common.Ok"), XamlRoot = root }.ShowAsync();
         }
         catch (Exception)
         {
@@ -47,5 +48,5 @@ public static class Dialogs
 
     /// <summary>"¿Guardar cambios?" → Primary = guardar, Secondary = descartar, None = cancelar.</summary>
     public static Task<ContentDialogResult> AskSaveChangesAsync(XamlRoot root, string appName, string documentName) =>
-        AskAsync(root, appName, $"¿Quieres guardar los cambios de «{documentName}»?", "Guardar", "No guardar", "Cancelar");
+        AskAsync(root, appName, Loc.T("Common.SaveChanges", documentName), Loc.T("Common.Save"), Loc.T("Common.DontSave"), Loc.T("Common.Cancel"));
 }

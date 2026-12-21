@@ -36,26 +36,32 @@ UninstallDisplayIcon={app}\{#DocsExe}
 UninstallDisplayName={#Suite}
 Compression=lzma2/ultra64
 SolidCompression=yes
+ShowLanguageDialog=auto
 WizardStyle=modern
 ChangesAssociations=yes
 CloseApplications=yes
 
 [Languages]
-Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
-Name: "en"; MessagesFile: "compiler:Default.isl"
+; Inglés primero: es el idioma de reserva si Windows está en otro idioma.
+; Cada idioma lleva los textos del asistente de Inno Setup y los propios de i18n\<idioma>.isl.
+Name: "en"; MessagesFile: "compiler:Default.isl,i18n\en.isl"
+Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl,i18n\es.isl"
+Name: "ca"; MessagesFile: "compiler:Languages\Catalan.isl,i18n\ca.isl"
+Name: "it"; MessagesFile: "compiler:Languages\Italian.isl,i18n\it.isl"
+Name: "fr"; MessagesFile: "compiler:Languages\French.isl,i18n\fr.isl"
 
 [Types]
-Name: "full"; Description: "Todas las apps"
-Name: "custom"; Description: "Elegir apps"; Flags: iscustom
+Name: "full"; Description: "{cm:TypeFull}"
+Name: "custom"; Description: "{cm:TypeCustom}"; Flags: iscustom
 
 [Components]
-Name: "sheet"; Description: "simpleSheet — hojas de cálculo (.xlsx, .csv)"; Types: full
-Name: "docs"; Description: "simpleDocs — documentos de texto (.docx, .odt, .doc, .rtf)"; Types: full
+Name: "sheet"; Description: "{cm:CompSheet}"; Types: full
+Name: "docs"; Description: "{cm:CompDocs}"; Types: full
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "assocsheet"; Description: "Añadir simpleSheet a «Abrir con» para .csv y .xlsx"; GroupDescription: "Archivos:"; Components: sheet
-Name: "assocdocs"; Description: "Añadir simpleDocs a «Abrir con» para .docx, .odt, .doc y .rtf"; GroupDescription: "Archivos:"; Components: docs
+Name: "assocsheet"; Description: "{cm:TaskAssocSheet}"; GroupDescription: "{cm:TaskFilesGroup}"; Components: sheet
+Name: "assocdocs"; Description: "{cm:TaskAssocDocs}"; GroupDescription: "{cm:TaskFilesGroup}"; Components: docs
 
 [Files]
 Source: "{#StageDir}\common\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -84,10 +90,10 @@ Name: "{autodesktop}\simpleDocs"; Filename: "{app}\{#DocsExe}"; Tasks: desktopic
 ; el usuario la elige en «Abrir con».
 
 ; --- simpleSheet ---
-Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleSheet.csv"; ValueType: string; ValueData: "Archivo CSV"; Flags: uninsdeletekey; Tasks: assocsheet
+Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleSheet.csv"; ValueType: string; ValueData: "{cm:TypeCsv}"; Flags: uninsdeletekey; Tasks: assocsheet
 Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleSheet.csv\DefaultIcon"; ValueType: string; ValueData: "{app}\{#SheetExe},0"; Tasks: assocsheet
 Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleSheet.csv\shell\open\command"; ValueType: string; ValueData: """{app}\{#SheetExe}"" ""%1"""; Tasks: assocsheet
-Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleSheet.xlsx"; ValueType: string; ValueData: "Libro de Excel"; Flags: uninsdeletekey; Tasks: assocsheet
+Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleSheet.xlsx"; ValueType: string; ValueData: "{cm:TypeXlsx}"; Flags: uninsdeletekey; Tasks: assocsheet
 Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleSheet.xlsx\DefaultIcon"; ValueType: string; ValueData: "{app}\{#SheetExe},0"; Tasks: assocsheet
 Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleSheet.xlsx\shell\open\command"; ValueType: string; ValueData: """{app}\{#SheetExe}"" ""%1"""; Tasks: assocsheet
 Root: HKA; Subkey: "Software\Classes\.csv\OpenWithProgids"; ValueType: string; ValueName: "simpleOffice.simpleSheet.csv"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assocsheet
@@ -99,16 +105,16 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#SheetExe}\SupportedTypes"; V
 Root: HKA; Subkey: "Software\Classes\Applications\{#SheetExe}\shell\open\command"; ValueType: string; ValueData: """{app}\{#SheetExe}"" ""%1"""; Tasks: assocsheet
 
 ; --- simpleDocs ---
-Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.docx"; ValueType: string; ValueData: "Documento de Word"; Flags: uninsdeletekey; Tasks: assocdocs
+Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.docx"; ValueType: string; ValueData: "{cm:TypeDocx}"; Flags: uninsdeletekey; Tasks: assocdocs
 Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.docx\DefaultIcon"; ValueType: string; ValueData: "{app}\{#DocsExe},0"; Tasks: assocdocs
 Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.docx\shell\open\command"; ValueType: string; ValueData: """{app}\{#DocsExe}"" ""%1"""; Tasks: assocdocs
-Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.odt"; ValueType: string; ValueData: "Documento OpenDocument"; Flags: uninsdeletekey; Tasks: assocdocs
+Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.odt"; ValueType: string; ValueData: "{cm:TypeOdt}"; Flags: uninsdeletekey; Tasks: assocdocs
 Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.odt\DefaultIcon"; ValueType: string; ValueData: "{app}\{#DocsExe},0"; Tasks: assocdocs
 Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.odt\shell\open\command"; ValueType: string; ValueData: """{app}\{#DocsExe}"" ""%1"""; Tasks: assocdocs
-Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.doc"; ValueType: string; ValueData: "Documento de Word 97-2003"; Flags: uninsdeletekey; Tasks: assocdocs
+Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.doc"; ValueType: string; ValueData: "{cm:TypeDoc}"; Flags: uninsdeletekey; Tasks: assocdocs
 Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.doc\DefaultIcon"; ValueType: string; ValueData: "{app}\{#DocsExe},0"; Tasks: assocdocs
 Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.doc\shell\open\command"; ValueType: string; ValueData: """{app}\{#DocsExe}"" ""%1"""; Tasks: assocdocs
-Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.rtf"; ValueType: string; ValueData: "Texto enriquecido"; Flags: uninsdeletekey; Tasks: assocdocs
+Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.rtf"; ValueType: string; ValueData: "{cm:TypeRtf}"; Flags: uninsdeletekey; Tasks: assocdocs
 Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.rtf\DefaultIcon"; ValueType: string; ValueData: "{app}\{#DocsExe},0"; Tasks: assocdocs
 Root: HKA; Subkey: "Software\Classes\simpleOffice.simpleDocs.rtf\shell\open\command"; ValueType: string; ValueData: """{app}\{#DocsExe}"" ""%1"""; Tasks: assocdocs
 Root: HKA; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: string; ValueName: "simpleOffice.simpleDocs.docx"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assocdocs
@@ -121,6 +127,10 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#DocsExe}\SupportedTypes"; Va
 Root: HKA; Subkey: "Software\Classes\Applications\{#DocsExe}\SupportedTypes"; ValueType: string; ValueName: ".rtf"; ValueData: ""; Tasks: assocdocs
 Root: HKA; Subkey: "Software\Classes\Applications\{#DocsExe}\SupportedTypes"; ValueType: string; ValueName: ".txt"; ValueData: ""; Tasks: assocdocs
 Root: HKA; Subkey: "Software\Classes\Applications\{#DocsExe}\shell\open\command"; ValueType: string; ValueData: """{app}\{#DocsExe}"" ""%1"""; Tasks: assocdocs
+
+[Registry]
+; Idioma de las apps: el del asistente, salvo que el usuario ya hubiera elegido uno (se conserva al reinstalar).
+Root: HKCU; Subkey: "Software\simpleOffice"; ValueType: string; ValueName: "Language"; ValueData: "{language}"; Flags: createvalueifdoesntexist uninsdeletevalue uninsdeletekeyifempty
 
 [Run]
 Filename: "{app}\{#DocsExe}"; Description: "{cm:LaunchProgram,simpleDocs}"; Flags: nowait postinstall skipifsilent unchecked; Components: docs

@@ -1,3 +1,4 @@
+using SimpleOffice.Localization;
 using System.Buffers.Binary;
 using System.Text;
 
@@ -15,15 +16,15 @@ public static class DocBinaryFormat
     public static TextDocument Read(Stream stream)
     {
         var cfb = new CompoundFile(stream);
-        var word = cfb.ReadStream("WordDocument") ?? throw new InvalidDataException("No es un documento de Word 97-2003.");
-        if (word.Length < 0x200) throw new InvalidDataException("Documento de Word dañado.");
+        var word = cfb.ReadStream("WordDocument") ?? throw new InvalidDataException(Loc.T("Docs.Err.NotDoc"));
+        if (word.Length < 0x200) throw new InvalidDataException(Loc.T("Docs.Err.Corrupt"));
 
         ushort ident = BinaryPrimitives.ReadUInt16LittleEndian(word);
-        if (ident != 0xA5EC) throw new InvalidDataException("No es un documento de Word 97-2003 (versión no soportada).");
+        if (ident != 0xA5EC) throw new InvalidDataException(Loc.T("Docs.Err.UnsupportedDoc"));
         ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(word.AsSpan(0x0A));
-        if ((flags & 0x0100) != 0) throw new InvalidDataException("El documento está protegido con contraseña.");
+        if ((flags & 0x0100) != 0) throw new InvalidDataException(Loc.T("Docs.Err.Password"));
         bool table1 = (flags & 0x0200) != 0;
-        var table = cfb.ReadStream(table1 ? "1Table" : "0Table") ?? throw new InvalidDataException("Falta la tabla del documento.");
+        var table = cfb.ReadStream(table1 ? "1Table" : "0Table") ?? throw new InvalidDataException(Loc.T("Docs.Err.MissingTable"));
 
         // FIB: base (32 bytes) + csw + fibRgW + cslw + fibRgLw + cbRgFcLcb + fibRgFcLcb
         int pos = 32;
@@ -37,7 +38,7 @@ public static class DocBinaryFormat
         // fcClx / lcbClx son el par número 33 de FibRgFcLcb97.
         int fcClx = BinaryPrimitives.ReadInt32LittleEndian(word.AsSpan(rgFcLcb + 33 * 8));
         int lcbClx = BinaryPrimitives.ReadInt32LittleEndian(word.AsSpan(rgFcLcb + 33 * 8 + 4));
-        if (fcClx < 0 || lcbClx <= 0 || fcClx + lcbClx > table.Length) throw new InvalidDataException("Documento de Word dañado (CLX).");
+        if (fcClx < 0 || lcbClx <= 0 || fcClx + lcbClx > table.Length) throw new InvalidDataException(Loc.T("Docs.Err.Corrupt") + " (CLX)");
 
         var text = ReadPieces(word, table.AsSpan(fcClx, lcbClx), ccpText);
         return BuildDocument(text);
@@ -52,7 +53,7 @@ public static class DocBinaryFormat
             int cb = BinaryPrimitives.ReadInt16LittleEndian(clx[(i + 1)..]);
             i += 3 + cb;
         }
-        if (i >= clx.Length || clx[i] != 0x02) throw new InvalidDataException("Documento de Word dañado (tabla de piezas).");
+        if (i >= clx.Length || clx[i] != 0x02) throw new InvalidDataException(Loc.T("Docs.Err.Corrupt") + " (piece table)");
         int lcb = BinaryPrimitives.ReadInt32LittleEndian(clx[(i + 1)..]);
         var plc = clx.Slice(i + 5, Math.Min(lcb, clx.Length - i - 5));
         int n = (plc.Length - 4) / 12;
@@ -159,9 +160,9 @@ public static class DocBinaryFormat
             if (p.Runs.Count == 1 && p.Runs[0].Text.EndsWith('\t'))
                 p.Runs[0] = p.Runs[0] with { Text = p.Runs[0].Text.TrimEnd('\t') };
         if (doc.Paragraphs.Count == 0) doc.Paragraphs.Add(new Paragraph());
-        if (hadTable) doc.LostFeatures.Add("tablas");
-        if (hadObject) doc.LostFeatures.Add("imágenes");
-        doc.LostFeatures.Add("formato (.doc antiguo: solo se importa el texto)");
+        if (hadTable) doc.LostFeatures.Add(LostFeature.Tables);
+        if (hadObject) doc.LostFeatures.Add(LostFeature.Images);
+        doc.LostFeatures.Add(LostFeature.DocFormat);
         return doc;
     }
 }
@@ -185,7 +186,7 @@ internal sealed class CompoundFile
         stream.CopyTo(ms);
         _data = ms.ToArray();
         if (_data.Length < 512 || BinaryPrimitives.ReadUInt64LittleEndian(_data) != 0xE11AB1A1E011CFD0)
-            throw new InvalidDataException("El archivo no es un documento de Word 97-2003.");
+            throw new InvalidDataException(Loc.T("Docs.Err.NotDoc"));
 
         _sectorSize = 1 << BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(0x1E));
         _miniSectorSize = 1 << BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(0x20));

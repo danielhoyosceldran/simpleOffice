@@ -97,7 +97,7 @@ public sealed class TextDocument
 
     public List<Paragraph> Paragraphs { get; } = new();
 
-    /// <summary>Elementos que no se pudieron conservar al importar (tablas, imágenes...).</summary>
+    /// <summary>Elementos que no se pudieron conservar al importar: claves de <see cref="LostFeature"/> (se traducen en la interfaz).</summary>
     public HashSet<string> LostFeatures { get; } = new();
 
     public string PlainText => string.Join("\n", Paragraphs.Select(p => p.Text));
@@ -126,4 +126,12 @@ public sealed class TextDocument
         }
         return words;
     }
+}
+
+/// <summary>Claves de texto de lo que se pierde al importar; la interfaz las traduce con <c>Loc.T</c>.</summary>
+public static class LostFeature
+{
+    public const string Tables = "Docs.Lost.Tables";
+    public const string Images = "Docs.Lost.Images";
+    public const string DocFormat = "Docs.Lost.DocFormat";
 }

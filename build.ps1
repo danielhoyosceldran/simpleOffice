@@ -31,7 +31,7 @@ $stageRoot = Join-Path $root "artifacts\stage"
 Write-Host "== simpleOffice $version ==" -ForegroundColor Cyan
 
 if (-not $SkipTests) {
-    foreach ($tests in "SimpleSheet.Tests", "SimpleDocs.Tests") {
+    foreach ($tests in "SimpleOffice.Localization.Tests", "SimpleSheet.Tests", "SimpleDocs.Tests") {
         Write-Host "-> Tests: $tests" -ForegroundColor Cyan
         dotnet test "$root\tests\$tests" -c $Configuration
         if ($LASTEXITCODE -ne 0) { throw "Los tests de $tests han fallado" }

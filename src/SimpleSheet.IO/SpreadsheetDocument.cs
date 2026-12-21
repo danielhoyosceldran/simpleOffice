@@ -1,4 +1,5 @@
 using ClosedXML.Excel;
+using SimpleOffice.Localization;
 using SimpleSheet.Core;
 
 namespace SimpleSheet.IO;
@@ -23,14 +24,14 @@ public sealed class SpreadsheetDocument
     public DocumentKind Kind { get; private set; }
     public CsvFormat? CsvFormat { get; private set; }
 
-    public string DisplayName => FilePath is null ? "Sin título" : Path.GetFileName(FilePath);
+    public string DisplayName => FilePath is null ? Loc.T("Common.Untitled") : Path.GetFileName(FilePath);
 
     public static readonly string[] OpenExtensions = [".csv", ".tsv", ".txt", ".xlsx"];
 
     public static SpreadsheetDocument CreateNew()
     {
         var wb = new Workbook();
-        wb.AddSheet("Hoja1");
+        wb.AddSheet(Loc.T("Sheet.NewSheetName", 1));
         return new SpreadsheetDocument(wb, null, DocumentKind.New, null);
     }
 
@@ -39,7 +40,7 @@ public sealed class SpreadsheetDocument
         {
             ".csv" or ".tsv" or ".txt" => DocumentKind.Csv,
             ".xlsx" => DocumentKind.Xlsx,
-            _ => throw new NotSupportedException($"Formato no soportado: {Path.GetExtension(path)}"),
+            _ => throw new NotSupportedException(Loc.T("Common.UnsupportedFormat", Path.GetExtension(path))),
         };
 
     public static SpreadsheetDocument Open(string path)
@@ -57,7 +58,7 @@ public sealed class SpreadsheetDocument
             default:
             {
                 var wb = XlsxFile.Read(path, out var xl);
-                if (wb.Sheets.Count == 0) wb.AddSheet("Hoja1");
+                if (wb.Sheets.Count == 0) wb.AddSheet(Loc.T("Sheet.NewSheetName", 1));
                 return new SpreadsheetDocument(wb, path, DocumentKind.Xlsx, null) { _xlsx = xl };
             }
         }

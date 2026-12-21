@@ -4,6 +4,9 @@
     <RootNamespace>SimpleDocs.Core</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\SimpleOffice.Localization\SimpleOffice.Localization.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="SimpleSheet.Tests" />
     <InternalsVisibleTo Include="SimpleDocs.Tests" />
   </ItemGroup>

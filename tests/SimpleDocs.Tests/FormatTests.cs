@@ -141,7 +141,7 @@ public class FormatTests
         Assert.Equal("A1\tB1", doc.Paragraphs[2].Text);
         Assert.True(doc.Paragraphs[2].PageBreakBefore);
         Assert.Equal("nuevo", doc.Paragraphs[3].Text);
-        Assert.Contains("tablas", doc.LostFeatures);
+        Assert.Contains(LostFeature.Tables, doc.LostFeatures);
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public class FormatTests
         var doc = DocBinaryFormat.BuildDocument(text);
         Assert.Equal(["Título", "Línea\npartida", "5 de 9", "Tras salto", "A\tB"], doc.Paragraphs.Select(p => p.Text));
         Assert.True(doc.Paragraphs[3].PageBreakBefore);
-        Assert.Contains("tablas", doc.LostFeatures);
+        Assert.Contains(LostFeature.Tables, doc.LostFeatures);
     }
 
     [Fact]
