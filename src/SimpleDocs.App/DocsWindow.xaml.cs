@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using SimpleDocs.Core;
+using SimpleDocs.Core.Printing;
 using SimpleOffice.Common;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
@@ -17,6 +18,7 @@ using Windows.System;
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
 using Windows.UI;
+using WinRT.Interop;
 
 namespace SimpleDocs.App;
 
@@ -58,7 +60,7 @@ public sealed partial class DocsWindow : Window
 
     private RichEditTextDocument Doc => Editor.Document;
 
-    public DocsWindow(string? initialPath)
+    public DocsWindow(string? initialPath, string? exportPdfTo = null)
     {
         InitializeComponent();
         WindowSetup.Apply(this, AppTitleBar, "simpleDocs.ico", 1180, 860);
@@ -84,6 +86,7 @@ public sealed partial class DocsWindow : Window
         Root.Loaded += async (_, _) =>
         {
             if (initialPath is not null) await OpenPathAsync(initialPath);
+            if (exportPdfTo is not null) { await ExportFromCommandLineAsync(initialPath, exportPdfTo); return; }
             Editor.Focus(FocusState.Programmatic);
         };
     }
@@ -161,8 +164,16 @@ public sealed partial class DocsWindow : Window
         };
     }
 
-    private void ShowNotice(string title, string message, InfoBarSeverity severity = InfoBarSeverity.Warning)
+    private void ShowNotice(string title, string message, InfoBarSeverity severity = InfoBarSeverity.Warning,
+        (string label, Action action)? button = null)
     {
+        if (button is { } b)
+        {
+            var btn = new Button { Content = b.label };
+            btn.Click += (_, _) => b.action();
+            Notice.ActionButton = btn;
+        }
+        else Notice.ActionButton = null;
         Notice.Title = title;
         Notice.Message = message;
         Notice.Severity = severity;
@@ -330,6 +341,74 @@ public sealed partial class DocsWindow : Window
         BusyText.Text = text;
         BusyOverlay.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         Toolbar.IsEnabled = FormatBar.IsEnabled = !busy;
+    }
+
+    // ================= Imprimir / PDF =================
+
+    private string DocumentTitle => System.IO.Path.GetFileNameWithoutExtension(DisplayName);
+
+    private string GetRtf()
+    {
+        Doc.GetText(TextGetOptions.FormatRtf, out var rtf);
+        return rtf;
+    }
+
+    private async void Print_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        IntPtr? hdc;
+        try { hdc = RtfPrinter.ShowPrintDialog(WindowNative.GetWindowHandle(this)); }
+        catch (Exception ex) { ShowError("No se puede imprimir", ex); return; }
+        if (hdc is null) return;
+
+        try
+        {
+            SetBusy(true, "Imprimiendo…");
+            int pages = await RtfPrinter.PrintAsync(hdc.Value, GetRtf(), DocumentTitle);
+            ShowNotice("Enviado a la impresora", $"{pages} {(pages == 1 ? "página" : "páginas")}.", InfoBarSeverity.Success);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { ShowError("No se ha podido imprimir", ex); }
+        finally { SetBusy(false); }
+    }
+
+    private async void ExportPdf_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        var path = await FilePickers.SaveAsync(this, [("Documento PDF", [".pdf"])], DocumentTitle);
+        if (path is null) return;
+        try
+        {
+            SetBusy(true, "Exportando a PDF…");
+            int pages = await RtfPrinter.ExportPdfAsync(GetRtf(), path, DocumentTitle);
+            ShowNotice("PDF creado", $"«{System.IO.Path.GetFileName(path)}» · {pages} {(pages == 1 ? "página" : "páginas")}.",
+                InfoBarSeverity.Success, ("Abrir", () => OpenWithShell(path)));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { ShowError("No se ha podido exportar a PDF", ex); }
+        finally { SetBusy(false); }
+    }
+
+    /// <summary>Modo línea de comandos: exporta el documento abierto y cierra la app (código 0 = bien).</summary>
+    private async Task ExportFromCommandLineAsync(string? source, string pdfPath)
+    {
+        int code = 1;
+        try
+        {
+            if (source is not null && _path == source)
+            {
+                await RtfPrinter.ExportPdfAsync(GetRtf(), pdfPath, DocumentTitle);
+                code = 0;
+            }
+        }
+        catch (Exception) { code = 1; }
+        Environment.Exit(code);
+    }
+
+    private void OpenWithShell(string path)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
+        catch (Exception ex) { ShowError("No se ha podido abrir el archivo", ex); }
     }
 
     // ================= Arrastrar y soltar =================

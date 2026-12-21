@@ -80,6 +80,10 @@ Cada app es un programa independiente, con su propio acceso en el menú Inicio y
 - **Texto**: fuente, tamaño, negrita, cursiva, subrayado, tachado, color y resaltado; borrar formato.
 - **Párrafos**: estilos Normal / Título 1-3, alineación (izquierda, centro, derecha, justificado),
   viñetas y numeración con varios niveles, sangría, interlineado, espacio entre párrafos y salto de página.
+- **Imprimir** (Ctrl+P) con el diálogo de impresión de Windows y **exportar a PDF** con un clic.
+  Página A4, márgenes de 3 / 2,5 cm y «Página N de M» al pie; respeta los saltos de página.
+  El PDF se genera con la impresora «Microsoft Print to PDF», que viene con Windows.
+  Desde la línea de comandos: `simpleDocs.exe documento.docx --pdf salida.pdf`.
 - **Buscar y reemplazar** (Ctrl+F / Ctrl+H), con «Reemplazar todo» que se deshace de una vez.
 - Deshacer/rehacer, cortar/copiar/pegar (con formato), corrector ortográfico, zoom (Ctrl+rueda)
   y recuento de palabras y caracteres.
@@ -90,6 +94,7 @@ Cada app es un programa independiente, con su propio acceso en el menú Inicio y
 | Atajo | Acción |
 |---|---|
 | Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Mayús+S | Nuevo / Abrir / Guardar / Guardar como |
+| Ctrl+P | Imprimir |
 | Ctrl+Z / Ctrl+Y | Deshacer / Rehacer |
 | Ctrl+B / Ctrl+I / Ctrl+U | Negrita / Cursiva / Subrayado |
 | Ctrl+L / Ctrl+E / Ctrl+R / Ctrl+J | Alinear a la izquierda / Centrar / Derecha / Justificar |
@@ -101,7 +106,8 @@ Cada app es un programa independiente, con su propio acceso en el menú Inicio y
 - De los `.doc` antiguos solo se importa el texto (sin formato). Los `.doc` protegidos con contraseña no se abren.
 - Las tablas se convierten en texto separado por tabuladores y las imágenes en «[imagen]» (se avisa al abrir).
 - Se edita como un documento continuo: no se ven los saltos de página, encabezados ni pies.
-- Todavía no hay impresión ni exportación a PDF.
+- Exportar a PDF necesita la impresora «Microsoft Print to PDF» (si se ha quitado, se reactiva en
+  «Características opcionales» de Windows). Los márgenes y el pie de página no se pueden cambiar todavía.
 
 ---
 

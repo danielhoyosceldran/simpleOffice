@@ -57,6 +57,15 @@
                     <KeyboardAccelerator Modifiers="Control,Shift" Key="S" />
                 </AppBarButton.KeyboardAccelerators>
             </AppBarButton>
+            <AppBarButton Label="Imprimir" ToolTipService.ToolTip="Imprimir (Ctrl+P)" Click="Print_Click">
+                <AppBarButton.Icon><FontIcon Glyph="&#xE749;" /></AppBarButton.Icon>
+                <AppBarButton.KeyboardAccelerators>
+                    <KeyboardAccelerator Modifiers="Control" Key="P" />
+                </AppBarButton.KeyboardAccelerators>
+            </AppBarButton>
+            <AppBarButton Label="PDF" ToolTipService.ToolTip="Exportar a PDF" Click="ExportPdf_Click">
+                <AppBarButton.Icon><FontIcon Glyph="&#xEA90;" /></AppBarButton.Icon>
+            </AppBarButton>
             <AppBarSeparator />
             <AppBarButton x:Name="UndoButton" Icon="Undo" Label="Deshacer" LabelPosition="Collapsed" Style="{StaticResource IconOnly}" ToolTipService.ToolTip="Deshacer (Ctrl+Z)" Click="Undo_Click" IsEnabled="False" />
             <AppBarButton x:Name="RedoButton" Icon="Redo" Label="Rehacer" LabelPosition="Collapsed" Style="{StaticResource IconOnly}" ToolTipService.ToolTip="Rehacer (Ctrl+Y)" Click="Redo_Click" IsEnabled="False" />
