@@ -7,7 +7,10 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
+using System.Numerics;
 using Microsoft.UI.Xaml.Shapes;
 using SimpleDocs.Core;
 using SimpleDocs.Core.Printing;
@@ -77,6 +80,7 @@ public sealed partial class DocsWindow : Window
         BuildPalette(HighlightFlyout, HighlightColors, Loc.T("Docs.Highlight.None"), c => { if (c is { } col) { _highlightColor = col; HighlightSwatch.Fill = new SolidColorBrush(col); } ApplyHighlight(c); });
 
         SpacingMenu.Opening += (_, _) => SyncSpacingMenu();
+        AttachPageShadow();
 
         _countTimer = DispatcherQueue.CreateTimer();
         _countTimer.Interval = TimeSpan.FromMilliseconds(300);
@@ -93,6 +97,36 @@ public sealed partial class DocsWindow : Window
             if (initialPath is not null) await OpenPathAsync(initialPath);
             if (exportPdfTo is not null) { await ExportFromCommandLineAsync(initialPath, exportPdfTo); return; }
             Editor.Focus(FocusState.Programmatic);
+        };
+    }
+
+    /// <summary>
+    /// Sombra de papel bajo el folio: una sombra corta y nítida más otra amplia y difusa.
+    /// Se dibuja en un visual de composición del mismo tamaño que la página, así acompaña al zoom.
+    /// </summary>
+    private void AttachPageShadow()
+    {
+        var compositor = ElementCompositionPreview.GetElementVisual(PageShadowHost).Compositor;
+        var container = compositor.CreateContainerVisual();
+        SpriteVisual Layer(float blur, float opacity, float offsetY)
+        {
+            var shadow = compositor.CreateDropShadow();
+            shadow.BlurRadius = blur;
+            shadow.Opacity = opacity;
+            shadow.Offset = new Vector3(0, offsetY, 0);
+            shadow.Color = Microsoft.UI.Colors.Black;
+            var sprite = compositor.CreateSpriteVisual();
+            sprite.Shadow = shadow;
+            container.Children.InsertAtTop(sprite);
+            return sprite;
+        }
+        var near = Layer(3, 0.14f, 1);
+        var far = Layer(24, 0.2f, 8);
+        ElementCompositionPreview.SetElementChildVisual(PageShadowHost, container);
+        Page.SizeChanged += (_, e) =>
+        {
+            var size = new Vector2((float)e.NewSize.Width, (float)e.NewSize.Height);
+            container.Size = near.Size = far.Size = size;
         };
     }
 

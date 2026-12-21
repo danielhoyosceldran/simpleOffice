@@ -221,12 +221,19 @@
         <ScrollViewer x:Name="PageScroller" Grid.Row="5" ZoomMode="Enabled" MinZoomFactor="0.5" MaxZoomFactor="3"
                       HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto" VerticalScrollBarVisibility="Auto"
                       ViewChanged="PageScroller_ViewChanged">
-            <Border x:Name="Page" RequestedTheme="Light" Width="794" MinHeight="1123" Margin="24" HorizontalAlignment="Center"
-                    Background="White" BorderBrush="#22000000" BorderThickness="1" CornerRadius="2">
+            <Grid Margin="24,24,24,32" HorizontalAlignment="Center">
+            <!-- Sombra del folio (visual de composición, ver DocsWindow.AttachPageShadow) -->
+            <Canvas x:Name="PageShadowHost" />
+            <Border x:Name="Page" RequestedTheme="Light" Width="794" MinHeight="1123"
+                    Background="White" BorderBrush="#1A000000" BorderThickness="1" CornerRadius="2">
                 <RichEditBox x:Name="Editor" FontFamily="Calibri" FontSize="14.667" Padding="113,94,113,94" MinHeight="1121" BorderThickness="0"
                              TextWrapping="Wrap" IsSpellCheckEnabled="True" ClipboardCopyFormat="AllFormats"
                              ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollMode="Disabled"
                              TextChanging="Editor_TextChanging" TextChanged="Editor_TextChanged" SelectionChanged="Editor_SelectionChanged">
+                    <!-- La selección sigue visible al abrir una paleta o un desplegable de la barra -->
+                    <RichEditBox.SelectionHighlightColorWhenNotFocused>
+                        <SolidColorBrush Color="{ThemeResource SystemAccentColorLight3}" Opacity="0.55" />
+                    </RichEditBox.SelectionHighlightColorWhenNotFocused>
                     <RichEditBox.Resources>
                         <SolidColorBrush x:Key="TextControlBackground" Color="White" />
                         <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="White" />
@@ -241,6 +248,7 @@
                     </RichEditBox.Resources>
                 </RichEditBox>
             </Border>
+            </Grid>
         </ScrollViewer>
 
         <!-- Barra de estado -->

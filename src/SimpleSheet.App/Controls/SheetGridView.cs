@@ -1,7 +1,9 @@
 using System.Numerics;
 using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.Graphics.Canvas.Text;
 using Microsoft.Graphics.Canvas.UI.Xaml;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -12,6 +14,7 @@ using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
 using Windows.UI.Core;
+using Windows.UI.ViewManagement;
 
 namespace SimpleSheet.App.Controls;
 
@@ -48,8 +51,23 @@ public sealed class SheetGridView : UserControl
     private double _resizeStartX, _resizeStartWidth;
 
     private Palette _p = Palette.Light;
-    private CanvasTextFormat? _fmtLeft, _fmtRight, _fmtCenter, _fmtHeader;
+    private CanvasTextFormat? _fmtLeft, _fmtRight, _fmtCenter, _fmtHeader, _fmtMeasure;
+    private CanvasTypography? _tabular;
     private readonly Dictionary<string, float> _widthCache = new();
+    private readonly Dictionary<string, CanvasTextLayout> _numberLayouts = new();
+
+    /// <summary>Fuente de la cuadrícula: Segoe UI Variable en Windows 11, Segoe UI en Windows 10.</summary>
+    private static readonly string GridFont =
+        CanvasTextFormat.GetSystemFontFamilies().Contains("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
+
+    // Foco: la selección se atenúa cuando el teclado está en otro sitio (como en Windows).
+    private bool _hasFocus, _windowActive = true;
+
+    // Rango copiado («hormigas en marcha») y su animación.
+    private (int r1, int c1, int r2, int c2)? _copyRange;
+    private float _antsOffset;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _antsTimer;
+    private readonly UISettings _uiSettings = new();
 
     public SheetGridView()
     {
@@ -74,8 +92,9 @@ public sealed class SheetGridView : UserControl
         _editor.Visibility = Visibility.Collapsed;
         _editor.MinHeight = 0;
         _editor.MinWidth = 0;
-        _editor.Padding = new Thickness(4, 2, 4, 0);
+        _editor.Padding = new Thickness(3, 2, 4, 0);
         _editor.FontSize = 13;
+        _editor.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily(GridFont);
         _editor.BorderThickness = new Thickness(0);
         _editor.CornerRadius = new CornerRadius(0);
         _editor.VerticalContentAlignment = VerticalAlignment.Center;
@@ -86,7 +105,7 @@ public sealed class SheetGridView : UserControl
         _editor.LostFocus += (_, _) => { if (_editing) CommitEdit(0, 0); };
 
         _canvas.Draw += OnDraw;
-        _canvas.CreateResources += (_, _) => CreateFormats();
+        _canvas.CreateResources += (_, _) => { ClearNumberLayouts(); CreateFormats(); };
         _canvas.PointerPressed += Canvas_PointerPressed;
         _canvas.PointerMoved += Canvas_PointerMoved;
         _canvas.PointerReleased += Canvas_PointerReleased;
@@ -110,10 +129,43 @@ public sealed class SheetGridView : UserControl
 
         KeyDown += OnKeyDown;
         CharacterReceived += OnCharacterReceived;
+        GotFocus += (_, _) => UpdateFocus();
+        LostFocus += (_, _) => DispatcherQueue.TryEnqueue(UpdateFocus);
         ActualThemeChanged += (_, _) => ApplyTheme();
         Loaded += (_, _) => ApplyTheme();
-        Unloaded += (_, _) => _canvas.RemoveFromVisualTree();
+        Unloaded += (_, _) =>
+        {
+            _antsTimer.Stop();
+            ClearNumberLayouts();
+            _canvas.RemoveFromVisualTree();
+        };
+
+        _antsTimer = DispatcherQueue.CreateTimer();
+        _antsTimer.Interval = TimeSpan.FromMilliseconds(70);
+        _antsTimer.Tick += (_, _) =>
+        {
+            _antsOffset = (_antsOffset + 0.25f) % 4f;
+            _canvas.Invalidate();
+        };
     }
+
+    private void UpdateFocus()
+    {
+        bool focused = XamlRoot is { } xr && FocusManager.GetFocusedElement(xr) is DependencyObject f && IsSelfOrDescendant(f);
+        if (focused == _hasFocus) return;
+        _hasFocus = focused;
+        _canvas.Invalidate();
+    }
+
+    private bool IsSelfOrDescendant(DependencyObject? d)
+    {
+        for (; d is not null; d = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(d))
+            if (ReferenceEquals(d, this)) return true;
+        return false;
+    }
+
+    /// <summary>La selección se dibuja con el acento solo si la cuadrícula tiene el foco y la ventana está activa.</summary>
+    private bool LooksActive => _hasFocus && _windowActive;
 
     // ================= API pública =================
 
@@ -127,6 +179,35 @@ public sealed class SheetGridView : UserControl
     public CellAddress ActiveCell => _active;
     public bool IsEditing => _editing;
     public bool RenderingSuspended { get; set; }
+
+    /// <summary>La ventana que contiene la cuadrícula está activa (si no, la selección se atenúa).</summary>
+    public bool IsWindowActive
+    {
+        get => _windowActive;
+        set
+        {
+            if (_windowActive == value) return;
+            _windowActive = value;
+            _canvas.Invalidate();
+        }
+    }
+
+    /// <summary>Marca un rango como copiado al portapapeles con un borde discontinuo animado.</summary>
+    public void ShowCopyRange(int r1, int c1, int r2, int c2)
+    {
+        _copyRange = (r1, c1, r2, c2);
+        _antsOffset = 0;
+        if (_uiSettings.AnimationsEnabled) _antsTimer.Start();
+        _canvas.Invalidate();
+    }
+
+    public void ClearCopyRange()
+    {
+        if (_copyRange is null) return;
+        _copyRange = null;
+        _antsTimer.Stop();
+        _canvas.Invalidate();
+    }
 
     /// <summary>Rango seleccionado (inclusivo).</summary>
     public (int r1, int c1, int r2, int c2) Selection =>
@@ -147,6 +228,8 @@ public sealed class SheetGridView : UserControl
     public void SetSheet(Workbook wb, Sheet sheet, bool autoFit = false)
     {
         CancelEdit();
+        ClearCopyRange();
+        ClearNumberLayouts();
         _wb = wb;
         _sheet = sheet;
         _topRow = _leftCol = 0;
@@ -179,6 +262,7 @@ public sealed class SheetGridView : UserControl
     public void BeginEdit(string? initial = null, bool byTyping = false)
     {
         if (_wb is null || _sheet is null) return;
+        ClearCopyRange();
         _editing = true;
         _editByTyping = byTyping;
         _editCell = _active;
@@ -221,21 +305,26 @@ public sealed class SheetGridView : UserControl
     // ================= Tema y formatos =================
 
     private sealed record Palette(Color Background, Color Grid, Color HeaderBg, Color HeaderText, Color HeaderSelBg,
-        Color HeaderSelText, Color Text, Color ErrorText, Color Accent, Color SelectionFill)
+        Color HeaderSelText, Color Text, Color ErrorText, Color Accent, Color SelectionFill,
+        Color InactiveHeaderSelBg, Color InactiveHeaderSelText, Color InactiveAccent, Color InactiveSelectionFill)
     {
         public static readonly Palette Light = new(
             Color.FromArgb(255, 255, 255, 255), Color.FromArgb(255, 226, 226, 226),
             Color.FromArgb(255, 245, 245, 245), Color.FromArgb(255, 90, 90, 90),
             Color.FromArgb(255, 210, 234, 222), Color.FromArgb(255, 18, 100, 70),
             Color.FromArgb(255, 20, 20, 20), Color.FromArgb(255, 196, 43, 28),
-            Color.FromArgb(255, 30, 130, 90), Color.FromArgb(40, 30, 130, 90));
+            Color.FromArgb(255, 30, 130, 90), Color.FromArgb(40, 30, 130, 90),
+            Color.FromArgb(255, 228, 228, 228), Color.FromArgb(255, 60, 60, 60),
+            Color.FromArgb(255, 150, 150, 150), Color.FromArgb(22, 0, 0, 0));
 
         public static readonly Palette Dark = new(
             Color.FromArgb(255, 32, 32, 32), Color.FromArgb(255, 58, 58, 58),
             Color.FromArgb(255, 43, 43, 43), Color.FromArgb(255, 190, 190, 190),
             Color.FromArgb(255, 40, 80, 62), Color.FromArgb(255, 140, 220, 180),
             Color.FromArgb(255, 235, 235, 235), Color.FromArgb(255, 255, 120, 100),
-            Color.FromArgb(255, 70, 190, 130), Color.FromArgb(50, 70, 190, 130));
+            Color.FromArgb(255, 70, 190, 130), Color.FromArgb(50, 70, 190, 130),
+            Color.FromArgb(255, 62, 62, 62), Color.FromArgb(255, 220, 220, 220),
+            Color.FromArgb(255, 140, 140, 140), Color.FromArgb(28, 255, 255, 255));
     }
 
     private void ApplyTheme()
@@ -250,7 +339,7 @@ public sealed class SheetGridView : UserControl
     {
         CanvasTextFormat Make(CanvasHorizontalAlignment align, float size) => new()
         {
-            FontFamily = "Segoe UI",
+            FontFamily = GridFont,
             FontSize = size,
             WordWrapping = CanvasWordWrapping.NoWrap,
             VerticalAlignment = CanvasVerticalAlignment.Center,
@@ -261,13 +350,37 @@ public sealed class SheetGridView : UserControl
         _fmtRight = Make(CanvasHorizontalAlignment.Right, 13);
         _fmtCenter = Make(CanvasHorizontalAlignment.Center, 13);
         _fmtHeader = Make(CanvasHorizontalAlignment.Center, 12);
+        _fmtMeasure = Make(CanvasHorizontalAlignment.Left, 13);
+        _fmtMeasure.Options = CanvasDrawTextOptions.Default;
+        // Cifras tabulares: en Segoe UI Variable el «1» es estrecho por defecto y las columnas no cuadrarían.
+        _tabular = new CanvasTypography();
+        _tabular.AddFeature(CanvasTypographyFeatureName.TabularFigures, 1);
+    }
+
+    private void ClearNumberLayouts()
+    {
+        foreach (var l in _numberLayouts.Values) l.Dispose();
+        _numberLayouts.Clear();
+    }
+
+    /// <summary>Texto con cifras tabulares (para números alineados a la derecha), con caché por texto.</summary>
+    private CanvasTextLayout NumberLayout(ICanvasResourceCreator rc, string text)
+    {
+        if (_numberLayouts.TryGetValue(text, out var layout)) return layout;
+        if (_numberLayouts.Count > 4000) ClearNumberLayouts();
+        layout = new CanvasTextLayout(rc, text, _fmtMeasure!, 100000, RowHeight);
+        layout.SetTypography(0, text.Length, _tabular);
+        _numberLayouts[text] = layout;
+        return layout;
     }
 
     private float MeasureText(string text)
     {
         if (_widthCache.TryGetValue(text, out var w)) return w;
         if (_widthCache.Count > 20000) _widthCache.Clear();
-        using var layout = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, _fmtLeft ?? new CanvasTextFormat { FontSize = 13 }, 100000, RowHeight);
+        if (_fmtMeasure is null) CreateFormats();
+        using var layout = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, _fmtMeasure!, 100000, RowHeight);
+        layout.SetTypography(0, text.Length, _tabular);
         w = (float)layout.LayoutBounds.Width;
         _widthCache[text] = w;
         return w;
@@ -432,12 +545,16 @@ public sealed class SheetGridView : UserControl
         var cols = VisibleColumns();
         int visRows = VisibleRowCount;
         var (s1r, s1c, s2r, s2c) = Selection;
+        bool active = LooksActive;
+        var accent = active ? _p.Accent : _p.InactiveAccent;
+        var headerSelBg = active ? _p.HeaderSelBg : _p.InactiveHeaderSelBg;
+        var headerSelText = active ? _p.HeaderSelText : _p.InactiveHeaderSelText;
 
         // --- Relleno de la selección ---
         if (!(s1r == s2r && s1c == s2c))
         {
             var selRect = RangeRect(s1r, s1c, s2r, s2c, cols, visRows, rhw);
-            if (selRect is { } sr) ds.FillRectangle(sr, _p.SelectionFill);
+            if (selRect is { } sr) ds.FillRectangle(sr, active ? _p.SelectionFill : _p.InactiveSelectionFill);
             var act = CellRect(_active);
             if (act is { } ar) ds.FillRectangle(ar, _p.Background);
         }
@@ -505,18 +622,53 @@ public sealed class SheetGridView : UserControl
                 };
                 if (d.Alignment == CellAlignment.Right && text.Length * 5 > cols[k].w - 8 && MeasureText(text) > cols[k].w - 8)
                     text = "###";
+                var color = d.IsError ? _p.ErrorText : _p.Text;
+                if (d.Alignment == CellAlignment.Right && !d.IsError)
+                {
+                    // Números: cifras tabulares para que las columnas cuadren dígito a dígito.
+                    var layout = NumberLayout(ds, text);
+                    float tx = cols[k].x + cols[k].w - 4 - (float)layout.LayoutBounds.Width;
+                    ds.DrawTextLayout(layout, MathF.Max(cols[k].x + 4, tx), y, color);
+                    continue;
+                }
                 var rect = new Rect(cols[k].x + 4, y, Math.Max(0, drawWidth[k] - 8), RowHeight);
-                ds.DrawText(text, rect, d.IsError ? _p.ErrorText : _p.Text, fmt);
+                ds.DrawText(text, rect, color, fmt);
             }
+        }
+
+        // --- Rango copiado («hormigas en marcha») ---
+        if (_copyRange is { } copied && RangeRect(copied.r1, copied.c1, copied.r2, copied.c2, cols, visRows, rhw) is { } copyRect)
+        {
+            var cr = InsetStroke(copyRect, scale, 2);
+            ds.DrawRectangle(cr, _p.Background, 2);
+            using var dashes = new CanvasStrokeStyle { CustomDashStyle = [2f, 2f], DashOffset = -_antsOffset, DashCap = CanvasCapStyle.Flat };
+            ds.DrawRectangle(cr, _p.Accent, 2, dashes);
         }
 
         // --- Borde de selección y celda activa ---
         if (!(s1r == s2r && s1c == s2c) && RangeRect(s1r, s1c, s2r, s2c, cols, visRows, rhw) is { } border)
-            ds.DrawRectangle(border, _p.Accent, 1);
+            ds.DrawRectangle(InsetStroke(border, scale, 1), accent, 1);
         if (CellRect(_active) is { } activeRect)
         {
-            var rr = new Rect(activeRect.X, activeRect.Y, activeRect.Width + px, activeRect.Height + px);
-            ds.DrawRectangle(rr, _p.Accent, 2);
+            if (_editing)
+            {
+                // En edición el borde sigue al editor (que crece con el texto) y lleva un halo suave.
+                activeRect.Width = Math.Max(activeRect.Width, _editor.Width + 3);
+                var halo = InsetStroke(activeRect, scale, 2);
+                halo = new Rect(halo.X - 2, halo.Y - 2, halo.Width + 4, halo.Height + 4);
+                ds.DrawRoundedRectangle(halo, 2, 2, Color.FromArgb(70, _p.Accent.R, _p.Accent.G, _p.Accent.B), 2);
+            }
+            ds.DrawRectangle(InsetStroke(activeRect, scale, 2), accent, 2);
+        }
+
+        // --- Controlador de relleno (esquina inferior derecha de la selección) ---
+        if (!_editing && s2r < CellAddress.MaxRows - 1 && CellRect(new CellAddress(s2r, s2c)) is { } cornerCell)
+        {
+            float cx = MathF.Round((float)(cornerCell.X + cornerCell.Width) * scale) / scale + px / 2;
+            float cy = MathF.Round((float)(cornerCell.Y + cornerCell.Height) * scale) / scale + px / 2;
+            const float h = 3.5f;
+            ds.FillRectangle(cx - h - 1, cy - h - 1, 2 * h + 2, 2 * h + 2, _p.Background);
+            ds.FillRectangle(cx - h, cy - h, 2 * h, 2 * h, accent);
         }
 
         // --- Cabeceras de columna ---
@@ -524,11 +676,11 @@ public sealed class SheetGridView : UserControl
         foreach (var (col, x, w) in cols)
         {
             bool sel = col >= s1c && col <= s2c;
-            if (sel) ds.FillRectangle(x, 0, w, HeaderHeight, _p.HeaderSelBg);
-            ds.DrawText(CellAddress.ColumnName(col), new Rect(x, 0, w, HeaderHeight), sel ? _p.HeaderSelText : _p.HeaderText, _fmtHeader!);
+            if (sel) ds.FillRectangle(x, 0, w, HeaderHeight, headerSelBg);
+            ds.DrawText(CellAddress.ColumnName(col), new Rect(x, 0, w, HeaderHeight), sel ? headerSelText : _p.HeaderText, _fmtHeader!);
             float xl = Snap(x + w);
             ds.DrawLine(xl, 0, xl, HeaderHeight, _p.Grid, px);
-            if (sel) ds.DrawLine(x, HeaderHeight - 1, x + w, HeaderHeight - 1, _p.Accent, 2);
+            if (sel) ds.DrawLine(x, HeaderHeight - 1, x + w, HeaderHeight - 1, accent, 2);
         }
         ds.DrawLine(0, Snap(HeaderHeight), width, Snap(HeaderHeight), _p.Grid, px);
 
@@ -539,10 +691,10 @@ public sealed class SheetGridView : UserControl
             int r = _topRow + i;
             float y = HeaderHeight + i * RowHeight;
             bool sel = r >= s1r && r <= s2r;
-            if (sel) ds.FillRectangle(0, y, rhw, RowHeight, _p.HeaderSelBg);
-            ds.DrawText((r + 1).ToString(), new Rect(0, y, rhw - 2, RowHeight), sel ? _p.HeaderSelText : _p.HeaderText, _fmtHeader!);
+            if (sel) ds.FillRectangle(0, y, rhw, RowHeight, headerSelBg);
+            ds.DrawText((r + 1).ToString(), new Rect(0, y, rhw - 2, RowHeight), sel ? headerSelText : _p.HeaderText, _fmtHeader!);
             ds.DrawLine(0, Snap(y + RowHeight), rhw, Snap(y + RowHeight), _p.Grid, px);
-            if (sel) ds.DrawLine(rhw - 1, y, rhw - 1, y + RowHeight, _p.Accent, 2);
+            if (sel) ds.DrawLine(rhw - 1, y, rhw - 1, y + RowHeight, accent, 2);
         }
         ds.DrawLine(Snap(rhw), 0, Snap(rhw), height, _p.Grid, px);
 
@@ -551,6 +703,20 @@ public sealed class SheetGridView : UserControl
         ds.FillGeometry(Microsoft.Graphics.Canvas.Geometry.CanvasGeometry.CreatePolygon(ds,
             [new Vector2(rhw - 4, 6), new Vector2(rhw - 4, HeaderHeight - 4), new Vector2(rhw - HeaderHeight + 8, HeaderHeight - 4)]),
             _p.Grid);
+    }
+
+    /// <summary>
+    /// Rectángulo para un trazo de <paramref name="thickness"/> que cubre exactamente las líneas de cuadrícula
+    /// del contorno y crece hacia dentro: nítido y sin invadir las celdas vecinas.
+    /// </summary>
+    private static Rect InsetStroke(Rect r, float scale, float thickness)
+    {
+        float l = MathF.Round((float)r.X * scale) / scale;
+        float t = MathF.Round((float)r.Y * scale) / scale;
+        float rr = (MathF.Round((float)(r.X + r.Width) * scale) + 1) / scale;
+        float b = (MathF.Round((float)(r.Y + r.Height) * scale) + 1) / scale;
+        float half = thickness / 2;
+        return new Rect(l + half, t + half, Math.Max(0, rr - l - thickness), Math.Max(0, b - t - thickness));
     }
 
     private static string Clean(string text) =>
@@ -603,7 +769,10 @@ public sealed class SheetGridView : UserControl
             case VirtualKey.Delete: ClearSelection(); break;
             case VirtualKey.Back: BeginEdit("", byTyping: true); break;
             case VirtualKey.A when ctrl: SelectAll(); break;
-            case VirtualKey.Escape: handled = false; break;
+            case VirtualKey.Escape:
+                if (_copyRange is not null) ClearCopyRange();
+                else handled = false;
+                break;
             default: handled = false; break;
         }
         if (handled) e.Handled = true;
@@ -667,11 +836,13 @@ public sealed class SheetGridView : UserControl
         }
         _editor.Opacity = 1;
         double needed = MeasureText(Clean(_editor.Text)) + 16;
-        double maxW = Math.Max(r.Width, _canvas.ActualWidth - r.X - 2);
-        Canvas.SetLeft(_editor, r.X + 1);
-        Canvas.SetTop(_editor, r.Y + 1);
-        _editor.Width = Math.Max(r.Width - 1, Math.Min(needed, maxW));
-        _editor.Height = r.Height - 1;
+        double maxW = Math.Max(r.Width, _canvas.ActualWidth - r.X - 4);
+        // Dentro del borde de 2 px de la celda activa.
+        Canvas.SetLeft(_editor, r.X + 2);
+        Canvas.SetTop(_editor, r.Y + 2);
+        _editor.Width = Math.Max(r.Width - 3, Math.Min(needed, maxW));
+        _editor.Height = r.Height - 3;
+        _canvas.Invalidate();
     }
 
     // ================= Movimiento y selección =================
@@ -733,6 +904,7 @@ public sealed class SheetGridView : UserControl
     private void ClearSelection()
     {
         if (_sheet is null) return;
+        ClearCopyRange();
         var (r1, c1, r2, c2) = UsedSelection;
         var list = new List<(int, int, string?)>();
         for (int r = r1; r <= r2; r++)

@@ -38,6 +38,7 @@ public sealed partial class MainWindow : Window
         SheetGrid.EditTextChanged += (_, text) => SetFormulaBox(text);
         SheetGrid.CellsEdited += (_, edits) => ApplyEdits(edits);
         SheetGrid.KeyDown += SheetGrid_KeyDown;
+        Activated += (_, e) => SheetGrid.IsWindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
         _undo.Changed += (_, _) =>
         {
             UndoButton.IsEnabled = _undo.CanUndo;
@@ -381,6 +382,9 @@ public sealed partial class MainWindow : Window
         var package = new DataPackage();
         package.SetText(sb.ToString());
         Clipboard.SetContent(package);
+
+        if (cut) SheetGrid.ClearCopyRange();
+        else SheetGrid.ShowCopyRange(r1, c1, r2, c2);
 
         if (cut)
         {
