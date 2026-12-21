@@ -1,0 +1,8 @@
+Fecha;Región;Producto;Unidades;Precio;Total
+2026-01-05;Norte;Teclado;12;24,90;=D2*E2
+2026-01-06;Sur;Ratón inalámbrico;30;15,50;=D3*E3
+2026-01-07;Este;Monitor 27";4;219,00;=D4*E4
+2026-01-08;Oeste;"Cable USB-C, 2 m";55;7,99;=D5*E5
+2026-01-09;Norte;Auriculares con cancelación de ruido y micrófono;8;89,00;=D6*E6
+;;;;;
+;;Total;=SUM(D2:D6);;=SUM(F2:F6)

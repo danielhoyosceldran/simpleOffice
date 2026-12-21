@@ -1,0 +1,16 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/SimpleSheet.Core/SimpleSheet.Core.csproj" />
+    <Project Path="src/SimpleSheet.IO/SimpleSheet.IO.csproj" />
+    <Project Path="src/SimpleSheet.App/SimpleSheet.App.csproj">
+      <Platform Solution="*|Any CPU" Project="x64" />
+    </Project>
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SimpleSheet.Tests/SimpleSheet.Tests.csproj" />
+  </Folder>
+</Solution>
